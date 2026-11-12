@@ -33,6 +33,7 @@ export type BuhatApi = {
   writeCache: (rows: WorkoutRow[]) => void
   readKain: () => KainData | null
   writeKain: (d: KainData) => void
+  loadKain?: (today: string) => Promise<KainData> // fills the Move card when Kain has not cached yet
 }
 
 type Props = { api: BuhatApi; footer?: ReactNode; onToast: (text: string, action?: ToastAction) => void }
@@ -325,6 +326,18 @@ export function Buhat({ api, footer, onToast }: Props) {
     }
   }, [api])
 
+  // Move needs Kain's data. If Buhat opens before Kain ever cached it, load it here.
+  useEffect(() => {
+    if (kain || !api.loadKain) return
+    api
+      .loadKain(today)
+      .then((k) => {
+        setKain(k)
+        api.writeKain(k)
+      })
+      .catch(() => {})
+  }, [api, kain, today])
+
   useEffect(() => {
     void refresh()
     const onVisible = () => document.visibilityState === 'visible' && (void refresh(), setKain(api.readKain()))
@@ -493,7 +506,7 @@ export function Buhat({ api, footer, onToast }: Props) {
       {kain && (
         <Move
           activity={kain.activity ?? []}
-          steps={kain.steps?.[today] ?? null}
+          steps={kain.steps ?? {}}
           today={today}
           onToast={onToast}
           onChange={(activity) => {

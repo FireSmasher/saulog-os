@@ -24,7 +24,7 @@ async function getApi(): Promise<Api> {
 
 type Props = {
   activity: ActivityLog[]
-  steps: number | null // today's steps from Apple Health, if any
+  steps: Record<string, number> // steps per day from Apple Health, last 42 days
   today: string
   onChange: (rows: ActivityLog[]) => void
   onToast: (text: string, action?: { label: string; run: () => void }) => void
@@ -164,7 +164,7 @@ export function Move({ activity, steps, today, onChange, onToast }: Props) {
           ))}
         </ul>
       )}
-      {isToday && steps != null && steps > 0 && <p className="small muted move-steps">Steps today: {steps.toLocaleString('en-GB')}</p>}
+      {(steps[day] ?? 0) > 0 && <p className="small muted move-steps">Steps {isToday ? 'today' : 'that day'}: {steps[day].toLocaleString('en-GB')}</p>}
     </section>
   )
 }
