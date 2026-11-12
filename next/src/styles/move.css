@@ -116,3 +116,8 @@
 .move-steps {
   margin: 0;
 }
+
+.move-days { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.move-days .move-chip { min-width: 44px; min-height: 44px; font-size: 20px; }
+.move-days .move-chip:disabled { opacity: 0.35; }
+.move-day { font-weight: 600; }
