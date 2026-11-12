@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Move } from './Move'
 import '../styles/buhat.css'
 import { localDate } from '../lib/day'
 import {
@@ -488,6 +489,20 @@ export function Buhat({ api, footer, onToast }: Props) {
 
       {error && !rows && <section className="glass card small muted">Could not load your workouts: {error}</section>}
       {!rows && !error && <section className="glass card small muted">Loading your workouts</section>}
+
+      {kain && (
+        <Move
+          activity={kain.activity ?? []}
+          steps={kain.steps?.[today] ?? null}
+          today={today}
+          onToast={onToast}
+          onChange={(activity) => {
+            const next = { ...kain, activity }
+            setKain(next)
+            api.writeKain(next)
+          }}
+        />
+      )}
 
       {rows && rest ? (
         <RestTimer
