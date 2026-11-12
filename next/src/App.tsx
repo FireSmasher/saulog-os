@@ -110,6 +110,7 @@ function useBuhatApi(session: Session | null | undefined): BuhatApi | null {
             writeCache: (rows) => writeWorkoutCache(userId, rows),
             readKain: () => readCache(userId),
             writeKain: (d) => writeCache(userId, d),
+            loadKain,
           }
         : null,
     [userId],
