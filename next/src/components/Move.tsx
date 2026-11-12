@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import '../styles/move.css'
-import { localTime } from '../lib/day'
+import { addDays, localTime } from '../lib/day'
 import { ACTIVITY_KINDS, addActivity, deleteActivity, type ActivityKind, type ActivityLog } from '../lib/activity'
 import { CloseIcon } from './Icons'
 
@@ -41,10 +41,19 @@ export function Move({ activity, steps, today, onChange, onToast }: Props) {
   const [minutes, setMinutes] = useState('')
   const [km, setKm] = useState('')
   const [busy, setBusy] = useState(false)
+  const [viewed, setViewed] = useState(today)
 
   const mins = Number(minutes)
   const ready = mins > 0 && mins <= 1440
-  const todays = activity.filter((a) => a.date === today)
+  const day = viewed > today ? today : viewed
+  const isToday = day === today
+  const todays = activity.filter((a) => a.date === day)
+  const oldest = addDays(today, -41)
+  const dayLabel = isToday
+    ? 'Today'
+    : day === addDays(today, -1)
+      ? 'Yesterday'
+      : new Date(day + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
 
   async function log() {
     if (!ready || busy) return
@@ -52,7 +61,7 @@ export function Move({ activity, steps, today, onChange, onToast }: Props) {
     const distance = Number(km) > 0 ? Number(km) : null
     try {
       const api = await getApi()
-      const saved = await api.add({ date: today, time: localTime(), kind, minutes: mins, distance_km: distance })
+      const saved = await api.add({ date: day, time: localTime(), kind, minutes: mins, distance_km: distance })
       const rows = [...activity, saved]
       onChange(rows)
       setMinutes('')
@@ -87,6 +96,15 @@ export function Move({ activity, steps, today, onChange, onToast }: Props) {
   return (
     <section className="glass card move" aria-label="Move">
       <h2 className="card-title">Move</h2>
+      <div className="move-days" role="group" aria-label="Day">
+        <button className="move-chip" aria-label="Previous day" disabled={day <= oldest} onClick={() => setViewed(addDays(day, -1))}>
+          ‹
+        </button>
+        <span className="move-day">{dayLabel}</span>
+        <button className="move-chip" aria-label="Next day" disabled={isToday} onClick={() => setViewed(addDays(day, 1))}>
+          ›
+        </button>
+      </div>
       <div className="move-kinds" role="group" aria-label="Kind">
         {ACTIVITY_KINDS.map((k) => (
           <button key={k} className={k === kind ? 'move-chip on' : 'move-chip'} aria-pressed={k === kind} onClick={() => setKind(k)}>
@@ -130,6 +148,7 @@ export function Move({ activity, steps, today, onChange, onToast }: Props) {
           Log
         </button>
       </div>
+      {todays.length === 0 && !isToday && <p className="small muted">Nothing logged this day.</p>}
       {todays.length > 0 && (
         <ul className="move-list">
           {todays.map((a) => (
@@ -145,7 +164,7 @@ export function Move({ activity, steps, today, onChange, onToast }: Props) {
           ))}
         </ul>
       )}
-      {steps != null && steps > 0 && <p className="small muted move-steps">Steps today: {steps.toLocaleString('en-GB')}</p>}
+      {isToday && steps != null && steps > 0 && <p className="small muted move-steps">Steps today: {steps.toLocaleString('en-GB')}</p>}
     </section>
   )
 }
