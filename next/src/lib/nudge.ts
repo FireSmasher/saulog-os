@@ -1,6 +1,6 @@
 // Smart reminders (W3): the pure engine. No network, no React, no Date.now() inside the
-// logic: the clock comes in as `now`, randomness as `rng`. The server sender (W7) copies
-// this file to supabase/functions/_shared and calls nextPush() every 15 minutes.
+// logic: the clock comes in as `now`, randomness as `rng`.
+// The Edge Function nudge imports this file directly and calls nextPush() every 15 minutes.
 //
 // Rules (docs/SOCIAL-PLAN.md, Rulings 11 Nov 2026, and docs/research/2026-11-11-duolingo.md):
 // - One reminder per goal per day at the time he usually does it (median of 42 days; with

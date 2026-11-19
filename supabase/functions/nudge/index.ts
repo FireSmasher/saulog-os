@@ -1,7 +1,7 @@
 // Supabase Edge Function: nudge (Apoy smart reminders, W7). Replaces push-daily.
 // pg_cron calls it every 15 minutes (supabase/nudge-setup.sql) with the x-cron-secret header.
 // For each person with a push subscription it reads ONLY that person's rows (and, for crew
-// news, each crew-mate's rows one person at a time), asks the pure engine (_shared/nudge.ts)
+// news, each crew-mate's rows one person at a time), asks the pure engine (next/src/lib/nudge.ts)
 // for the one push to send now, sends it to that person's phones and logs it in
 // notification_events. One person failing never stops the run.
 //
@@ -28,8 +28,8 @@ import {
   type NudgeState,
   type SendRecord,
   type SentPush,
-} from '../_shared/nudge.ts'
-import { POOL } from '../_shared/nudge-messages.ts'
+} from '../../../next/src/lib/nudge.ts'
+import { POOL } from '../../../next/src/lib/nudge-messages.ts'
 import { MILESTONES, dayXp, moveXp, rewards, summarise } from '../../../next/src/lib/rewards.ts'
 import { addDays } from '../../../next/src/lib/day.ts'
 import type { WorkoutRow } from '../../../next/src/lib/buhat.ts'
@@ -61,7 +61,7 @@ type FoodRow = { date: string; time: string; protein: number; kcal: number; crea
 type WorkRow = { date: string; time: string; split: string; created_at: string }
 type ActRow = { date: string; time: string; minutes: number | null; steps: number | null; created_at: string }
 type Person = { food: FoodRow[]; workouts: WorkRow[]; activity: ActRow[]; rest: Map<string, string>; health: Map<string, number> }
-type Sub = { id: string; user_id: string; endpoint: string; p256dh: string; auth: string }
+type Sub = { id: string; user_id: string; endpoint: string; p256dh: string; auth: string; tz?: string | null }
 type EventRow = { id: string; sent_at: string; goal: string; template_id: string; friend_id: string | null; logged_after: boolean | null }
 type Settings = { timezone: string | null; savage_mode: boolean | null; kcal_target: number | null; protein_target: number | null }
 
@@ -104,25 +104,27 @@ async function optional<T>(name: string, run: () => Promise<T[]>): Promise<T[]> 
 
 // Every query here filters on this one person's user_id (the service role skips RLS).
 async function loadPerson(db: Db, uid: string, since: string): Promise<Person> {
-  const food = await paged<FoodRow>((a, b) =>
-    db.from('food_logs').select('date,time,protein,kcal,created_at').eq('user_id', uid).gte('date', since).order('created_at').order('id').range(a, b) as unknown as PromiseLike<Res<FoodRow>>,
-  )
-  const workouts = await paged<WorkRow>((a, b) =>
-    db.from('workout_logs').select('date,time,split,created_at').eq('user_id', uid).gte('date', since).order('created_at').order('id').range(a, b) as unknown as PromiseLike<Res<WorkRow>>,
-  )
-  const activity = await paged<ActRow>((a, b) =>
-    db.from('activity_logs').select('date,time,minutes,steps,created_at').eq('user_id', uid).gte('date', since).order('created_at').order('id').range(a, b) as unknown as PromiseLike<Res<ActRow>>,
-  )
-  const marks = await optional('day_marks', () =>
-    paged<{ date: string; created_at: string }>((a, b) =>
-      db.from('day_marks').select('date,created_at').eq('user_id', uid).gte('date', since).order('date').range(a, b) as unknown as PromiseLike<Res<{ date: string; created_at: string }>>,
+  const [food, workouts, activity, marks, health] = await Promise.all([
+    paged<FoodRow>((a, b) =>
+      db.from('food_logs').select('date,time,protein,kcal,created_at').eq('user_id', uid).gte('date', since).order('created_at').order('id').range(a, b) as unknown as PromiseLike<Res<FoodRow>>,
     ),
-  )
-  const health = await optional('health_logs', () =>
-    paged<{ date: string; steps: number | null }>((a, b) =>
-      db.from('health_logs').select('date,steps').eq('user_id', uid).gte('date', since).order('date').range(a, b) as unknown as PromiseLike<Res<{ date: string; steps: number | null }>>,
+    paged<WorkRow>((a, b) =>
+      db.from('workout_logs').select('date,time,split,created_at').eq('user_id', uid).gte('date', since).order('created_at').order('id').range(a, b) as unknown as PromiseLike<Res<WorkRow>>,
     ),
-  )
+    paged<ActRow>((a, b) =>
+      db.from('activity_logs').select('date,time,minutes,steps,created_at').eq('user_id', uid).gte('date', since).order('created_at').order('id').range(a, b) as unknown as PromiseLike<Res<ActRow>>,
+    ),
+    optional('day_marks', () =>
+      paged<{ date: string; created_at: string }>((a, b) =>
+        db.from('day_marks').select('date,created_at').eq('user_id', uid).gte('date', since).order('date').range(a, b) as unknown as PromiseLike<Res<{ date: string; created_at: string }>>,
+      ),
+    ),
+    optional('health_logs', () =>
+      paged<{ date: string; steps: number | null }>((a, b) =>
+        db.from('health_logs').select('date,steps').eq('user_id', uid).gte('date', since).order('date').range(a, b) as unknown as PromiseLike<Res<{ date: string; steps: number | null }>>,
+      ),
+    ),
+  ])
   return {
     food: food.map((r) => ({ ...r, time: hm(r.time), protein: Number(r.protein) || 0, kcal: Number(r.kcal) || 0 })),
     workouts: workouts.map((r) => ({ ...r, time: hm(r.time) })),
@@ -248,9 +250,18 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
   const set = await db.from('user_settings').select('timezone,savage_mode,kcal_target,protein_target').eq('user_id', uid).maybeSingle()
   if (set.error) throw new Error(`user_settings: ${set.error.message}`)
   const st = (set.data ?? {}) as Partial<Settings>
-  const tz = validTz(st.timezone)
+  // No user_settings row yet: use the time zone the newest phone reported (subs are ordered oldest first).
+  const tz = validTz(set.data ? st.timezone : subs.at(-1)?.tz)
   const today = zoned(now, tz).date
-  const protein = Number(st.protein_target) || 0
+  let protein = Number(st.protein_target) || 0
+  let kcalTarget = Number(st.kcal_target) || 0
+  if (!protein || !kcalTarget) {
+    // His Nippard numbers live in table targets. Only this person's own row is read (targets stay private).
+    const t = await db.from('targets').select('kcal,protein').eq('user_id', uid).maybeSingle()
+    const row = (t.error ? null : t.data) as { kcal?: number; protein?: number } | null
+    protein ||= Number(row?.protein) || 0
+    kcalTarget ||= Number(row?.kcal) || 0
+  }
 
   const me = await loadPerson(db, uid, addDays(today, -STREAK_LOOKBACK_DAYS))
   const since = addDays(today, -HABIT_WINDOW_DAYS)
@@ -286,7 +297,6 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
   }
 
   const kcalToday = me.food.filter((r) => r.date === today).reduce((n, r) => n + r.kcal, 0)
-  const kcalTarget = Number(st.kcal_target) || 0
   const sends: SentPush[] = events.map((e) => ({ sent_at: e.sent_at, goal: e.goal, template_id: e.template_id, friend_id: e.friend_id }))
   const state: NudgeState = {
     tz,
@@ -375,7 +385,7 @@ Deno.serve(async (req: Request) => {
     auth: { persistSession: false, autoRefreshToken: false },
   })
   // The one query across people: who has a phone subscribed. Rows are then grouped per person.
-  const { data, error } = await db.from('push_subscriptions').select('id,user_id,endpoint,p256dh,auth').order('created_at')
+  const { data, error } = await db.from('push_subscriptions').select('id,user_id,endpoint,p256dh,auth,tz').order('created_at')
   if (error) return new Response(error.message, { status: 500 })
   const byUser = new Map<string, Sub[]>()
   for (const s of (data ?? []) as Sub[]) byUser.set(s.user_id, [...(byUser.get(s.user_id) ?? []), s])

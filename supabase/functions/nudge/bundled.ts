@@ -167,7 +167,7 @@ function rewards({ days, workoutDays = /* @__PURE__ */ new Set(), restDays = /* 
 		todayCounts: counted(today)
 	};
 }
-// ../supabase/functions/_shared/nudge.ts
+// src/lib/nudge.ts
 const HABIT_GOALS = [
 	"breakfast",
 	"lunch",
@@ -581,7 +581,7 @@ function nextPush(state, now, pool, history, rng, userId) {
 	}
 	return null;
 }
-// ../supabase/functions/_shared/nudge-messages.ts
+// src/lib/nudge-messages.ts
 function group(key, goals, lines, extra = {}) {
 	const out = [];
 	for (const tone of [
@@ -948,11 +948,13 @@ async function optional(name, run) {
 	}
 }
 async function loadPerson(db, uid, since) {
-	const food = await paged((a, b) => db.from("food_logs").select("date,time,protein,kcal,created_at").eq("user_id", uid).gte("date", since).order("created_at").order("id").range(a, b));
-	const workouts = await paged((a, b) => db.from("workout_logs").select("date,time,split,created_at").eq("user_id", uid).gte("date", since).order("created_at").order("id").range(a, b));
-	const activity = await paged((a, b) => db.from("activity_logs").select("date,time,minutes,steps,created_at").eq("user_id", uid).gte("date", since).order("created_at").order("id").range(a, b));
-	const marks = await optional("day_marks", () => paged((a, b) => db.from("day_marks").select("date,created_at").eq("user_id", uid).gte("date", since).order("date").range(a, b)));
-	const health = await optional("health_logs", () => paged((a, b) => db.from("health_logs").select("date,steps").eq("user_id", uid).gte("date", since).order("date").range(a, b)));
+	const [food, workouts, activity, marks, health] = await Promise.all([
+		paged((a, b) => db.from("food_logs").select("date,time,protein,kcal,created_at").eq("user_id", uid).gte("date", since).order("created_at").order("id").range(a, b)),
+		paged((a, b) => db.from("workout_logs").select("date,time,split,created_at").eq("user_id", uid).gte("date", since).order("created_at").order("id").range(a, b)),
+		paged((a, b) => db.from("activity_logs").select("date,time,minutes,steps,created_at").eq("user_id", uid).gte("date", since).order("created_at").order("id").range(a, b)),
+		optional("day_marks", () => paged((a, b) => db.from("day_marks").select("date,created_at").eq("user_id", uid).gte("date", since).order("date").range(a, b))),
+		optional("health_logs", () => paged((a, b) => db.from("health_logs").select("date,steps").eq("user_id", uid).gte("date", since).order("date").range(a, b)))
+	]);
 	return {
 		food: food.map((r) => ({
 			...r,
@@ -1088,9 +1090,16 @@ async function runUser(db, uid, subs, now, rng) {
 	const set = await db.from("user_settings").select("timezone,savage_mode,kcal_target,protein_target").eq("user_id", uid).maybeSingle();
 	if (set.error) throw new Error(`user_settings: ${set.error.message}`);
 	const st = set.data ?? {};
-	const tz = validTz(st.timezone);
+	const tz = validTz(set.data ? st.timezone : subs.at(-1)?.tz);
 	const today = zoned(now, tz).date;
-	const protein = Number(st.protein_target) || 0;
+	let protein = Number(st.protein_target) || 0;
+	let kcalTarget = Number(st.kcal_target) || 0;
+	if (!protein || !kcalTarget) {
+		const t = await db.from("targets").select("kcal,protein").eq("user_id", uid).maybeSingle();
+		const row = t.error ? null : t.data;
+		protein ||= Number(row?.protein) || 0;
+		kcalTarget ||= Number(row?.kcal) || 0;
+	}
 	const me = await loadPerson(db, uid, addDays(today, -400));
 	const since = addDays(today, -42);
 	const recentFood = me.food.filter((r) => r.date >= since);
@@ -1125,7 +1134,6 @@ async function runUser(db, uid, subs, now, rng) {
 		console.error(`nudge: crew news for ${short(uid)} skipped: ${msg(e)}`);
 	}
 	const kcalToday = me.food.filter((r) => r.date === today).reduce((n, r) => n + r.kcal, 0);
-	const kcalTarget = Number(st.kcal_target) || 0;
 	const sends = events.map((e) => ({
 		sent_at: e.sent_at,
 		goal: e.goal,
@@ -1214,7 +1222,7 @@ Deno.serve(async (req) => {
 		persistSession: false,
 		autoRefreshToken: false
 	} });
-	const { data, error } = await db.from("push_subscriptions").select("id,user_id,endpoint,p256dh,auth").order("created_at");
+	const { data, error } = await db.from("push_subscriptions").select("id,user_id,endpoint,p256dh,auth,tz").order("created_at");
 	if (error) return new Response(error.message, { status: 500 });
 	const byUser = /* @__PURE__ */ new Map();
 	for (const s of data ?? []) byUser.set(s.user_id, [...byUser.get(s.user_id) ?? [], s]);
