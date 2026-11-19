@@ -1,9 +1,6 @@
 # Handoff: Saulog OS (Kain + Buhat + Quarters)
 
-Status as of 2026-09-10. This file was rewritten from scratch on 2026-09-08 to
-consolidate five rounds of same-day work into one current reference, the old
-round-by-round log was getting too long to safely skim. Read this whole file
-before touching this project again.
+Now (18 Nov 2026): the newest state is at the END of this file. Read the last three `## UPDATE` blocks first. The section from "Read this first" to "Relevant memory entries" describes the OLD app, which still runs at ?old=1 for Quarters, body weight, recipes and "Send unsent logs": read it only before touching app.js, sw.js or Quarters. "Round 11" and the "Condensed changelog" are September history.
 
 ## Round 11 (2026-09-10): Kain logging was slow, food autocomplete blocked the input
 
@@ -622,7 +619,7 @@ gate). `~/.saulog-os-service.json` (local, untracked, Edwin-created-only) holds
 ## UPDATE 2026-10-31 (overhaul kickoff, Sevro)
 
 Edwin's rulings, 31 Oct 2026, word for word from his picks:
-- Figma: "Get a Full seat first". His Figma (edwin.saulog@edu.escp.eu, team "Edwin Saulog's team", student tier) had a View seat, which caps the Figma MCP. Screens get designed in Figma and he approves before code.
+- Figma: "Get a Full seat first". His Figma (his ESCP account, student tier) had a View seat, which caps the Figma MCP. Screens get designed in Figma and he approves before code.
 - Food AI: "Claude Sonnet 5.5", behind a Supabase Edge Function; he pastes the Anthropic key into Supabase secrets. Voice uses iPhone dictation (Web Speech), no key.
 - Hooks: "Streaks + streak freeze", "XP, levels, celebrations", "Push reminders". No leagues, no hearts.
 - Code: "Full rebuild from scratch". The current app stays live on GitHub Pages until the new one is ready and his logs are migrated.
@@ -732,6 +729,7 @@ New app source in `next/` (Vite + React + TypeScript), built and served at the /
 - Polish: Buhat and the capture screen load on first use (main file 508 kB to 488 kB); the
   shared pill-chip style moved to base.css (the split had left Buhat's session chips unstyled,
   caught by screenshot and fixed before push). 30 tests pass, build clean, deploy green.
+- REPLACED 11 Nov 2026. Do NOT run steps 3 and 4 below (push-daily and next/.secrets/cron.sql): supabase/nudge-setup.sql switches that job off and the function nudge replaces it. Running them again sends double reminders. The current list is in docs/SOCIAL-PLAN.md, section "Edwin's part" (line 119 today).
 - MORNING PASTE, in this order (the app works without them, minus AI photo reading, photo
   thumbnails, rest-day sync and the reminder):
   1. `cat supabase/next-setup.sql | pbcopy`, Supabase dashboard > SQL Editor > paste > Run.
@@ -747,7 +745,7 @@ New app source in `next/` (Vite + React + TypeScript), built and served at the /
      from the home screen, sign in, turn on the daily reminder.
 - Not verified tonight: both Edge Functions (no Deno, no Supabase CLI on the Mac), the unsent
   button against live data, push on a real iPhone. All need his phone or his paste.
-- Next session: `/model opus`, `/effort high`. Prompt: "Saulog OS: read HANDOFF.md tail, I ran
+- Next session (done, replaced 11 Nov): `/model opus`, `/effort high`. Prompt: "Saulog OS: read HANDOFF.md tail, I ran
   the morning paste, check food-parse and push-daily logs and fix what broke."
 
 ## UPDATE 2026-11-08 (Sevro)
@@ -779,7 +777,7 @@ New app source in `next/` (Vite + React + TypeScript), built and served at the /
   W4 Move card (activity.ts, Move.tsx; steps give XP, never keep a streak alone), W6 widget (functions/widget,
   scriptable/streak-widget.js, WidgetToken.tsx), W7 sender (functions/nudge, supabase/nudge-setup.sql, sw-template.js).
 - Deploy by paste: `cd next && npm run bundle` writes supabase/functions/<name>/bundled.ts (one file each, nudge and
-  widget) for the dashboard editor; `npm test` fails if a bundle or a _shared copy is stale.
+  widget) for the dashboard editor; `npm test` fails if a bundle is stale (the _shared copies of nudge were removed 19 Nov, nudge imports next/src/lib directly).
 - Push taps: app keeps its token in Cache Storage (apoy-session) so the worker can call mark_push_opened.
 - Not written: supabase/nudge-setup.test.md (Jev #556, credential-looking curl). Deploy checks go in chat instead.
 - Jev fix in progress: own_cleared_public_push (plain push, root-owned data/public_push_repos.txt, clean diff).
