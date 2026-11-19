@@ -4,7 +4,7 @@ const VERSION = '__VERSION__'
 const PREFIX = 'saulog-next-'
 const CACHE = PREFIX + VERSION
 const ASSETS = __ASSETS__
-const NAV_TIMEOUT_MS = 3000
+const NAV_TIMEOUT_MS = 1000
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
