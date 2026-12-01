@@ -8,6 +8,8 @@ import {
   exerciseState,
   fmtKg,
   isAssisted,
+  isoLocal,
+  setClock as setTimeOf,
   rotationNext,
   SPLITS,
   workoutDays,
@@ -148,8 +150,8 @@ function Stepper({ label, unit, value, decimal, onStep, onSet }: {
   )
 }
 
-type Draft = { w: string; r: string }
-const draftOf = (sets: WSet[]): Draft[] => sets.map((x) => ({ w: String(x.weight), r: String(x.reps) }))
+type Draft = { w: string; r: string; at?: string }
+const draftOf = (sets: WSet[]): Draft[] => sets.map((x) => ({ w: String(x.weight), r: String(x.reps), at: x.at }))
 
 // Log by hand: any exercise, any day, any number of sets. An exercise already logged
 // that day opens with its sets so a wrong one can be fixed.
@@ -190,12 +192,17 @@ function ManualPanel({ rows, names, start, today, onClose, onSave }: {
 
   const parsed = sets.map((d) => {
     const w = parseKg(d.w)
-    return { weight: w === null ? null : assisted ? -Math.abs(w) : w, reps: parseNum(d.r) }
+    return { weight: w === null ? null : assisted ? -Math.abs(w) : w, reps: parseNum(d.r), at: d.at }
   })
   const filled = parsed.filter((p) => p.weight !== null || p.reps !== null)
   const bad = filled.some((p) => p.weight === null || p.reps === null || !Number.isInteger(p.reps) || p.reps < 1)
-  const clean: WSet[] = filled.filter(() => !bad).map((p) => ({ weight: p.weight!, reps: p.reps! }))
-  const canSave = !busy && name.trim() !== '' && !bad && (clean.length > 0 || existing !== null)
+  // A set keeps the time it was first logged; a new one gets the time of this Save.
+  const clean = (): WSet[] => {
+    const now = isoLocal()
+    return filled.filter(() => !bad).map((p) => ({ weight: p.weight!, reps: p.reps!, at: p.at ?? now }))
+  }
+  const cleanCount = bad ? 0 : filled.length
+  const canSave = !busy && name.trim() !== '' && !bad && (cleanCount > 0 || existing !== null)
 
   function put(i: number, field: keyof Draft, v: string) {
     setSets((xs) => xs.map((x, j) => (j === i ? { ...x, [field]: v } : x)))
@@ -204,7 +211,7 @@ function ManualPanel({ rows, names, start, today, onClose, onSave }: {
   async function save() {
     if (!canSave) return
     setBusy(true)
-    const ok = await onSave(existing, existing?.exercise ?? name.trim(), clean, date)
+    const ok = await onSave(existing, existing?.exercise ?? name.trim(), clean(), date)
     setBusy(false)
     if (ok) onClose()
   }
@@ -257,7 +264,7 @@ function ManualPanel({ rows, names, start, today, onClose, onSave }: {
         </div>
         {bad && <span className="small muted manual-full">Each set needs kg and whole reps.</span>}
         <button className="btn sheet-btn" disabled={!canSave} onClick={() => void save()}>
-          {busy ? 'Saving' : existing && !clean.length ? 'Remove this exercise' : 'Save'}
+          {busy ? 'Saving' : existing && !cleanCount ? 'Remove this exercise' : 'Save'}
         </button>
         <button className="link-btn" onClick={onClose}>
           Cancel
@@ -597,8 +604,9 @@ export function Buhat({ api, footer, top, onToast }: Props) {
     }
   }
 
-  async function logSet(set: WSet | null = shown) {
-    if (!cur || !set || !rows || saving) return
+  async function logSet(shownSet: WSet | null = shown) {
+    if (!cur || !shownSet || !rows || saving) return
+    const set: WSet = { weight: shownSet.weight, reps: shownSet.reps, at: isoLocal() }
     setSaving(true)
     const best = isBest(rows, cur.item, set)
     try {
@@ -934,7 +942,15 @@ export function Buhat({ api, footer, top, onToast }: Props) {
                         }}
                       >
                         <span className="food-name">{x.exercise}</span>
-                        <span className="food-sub">{setsLabel(x.sets)}</span>
+                        <span className="food-sub history-sets">
+                          {x.sets.map((st, k) => (
+                            <span key={k}>
+                              {fmtKg(st.weight)} × {st.reps}
+                              {setTimeOf(st) && <small className="set-time"> {setTimeOf(st)}</small>}
+                            </span>
+                          ))}
+                          {x.sets.some((st) => st.weight < 0) && <span>(assisted)</span>}
+                        </span>
                       </button>
                     </li>
                   ))}

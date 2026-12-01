@@ -9,7 +9,7 @@ const PAGE = 1000
 function toRow(r: Record<string, unknown>): WorkoutRow | null {
   if (!Array.isArray(r.sets)) return null // cardio rows keep an object here
   const sets = (r.sets as Record<string, unknown>[])
-    .map((s) => ({ weight: Number(s.weight), reps: Number(s.reps) }))
+    .map((s) => ({ weight: Number(s.weight), reps: Number(s.reps), ...(typeof s.at === 'string' ? { at: s.at } : {}) }))
     .filter((s) => Number.isFinite(s.weight) && s.reps > 0)
   return { id: String(r.id), date: String(r.date), time: String(r.time).slice(0, 5), split: String(r.split), exercise: String(r.exercise), sets }
 }

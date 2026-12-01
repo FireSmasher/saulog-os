@@ -815,3 +815,9 @@ New app source in `next/` (Vite + React + TypeScript), built and served at the /
 - Nippard: `scripts/query-logs.py` now also returns workout_sessions (says "not created yet" until the paste) and marks workout rows with minus kg as "assisted": true. Real query run 1 Dec: workout_logs 11 rows since 20 Nov, sessions missing (expected). Note: food_logs and weight_logs returned 0 rows since 20 Nov.
 - Import: `scripts/import-weights.py weights.tsv` (columns date, time, kg, source; dry run by default, `--apply` writes, skips any date + time already there, refuses bad dates or kg outside 30 to 300). Tested dry run against live with a 4-line sample (2 valid, 1 duplicate folded, 1 bad date refused). Not applied. `--apply` needs the SQL first.
 - Checks: npm test 72 pass, build pass, headless 390 px demo: weight saved (92,35 -> 92.4), Push day, Add Dips, Finish, sessions sent including the backfilled 28 Nov day, nothing left waiting, no console errors.
+
+## UPDATE 2026-12-01 evening (Sevro): a time on every set
+- Edwin: "workout times should always be noted every tap i put in as a set".
+- Every set now carries `at`, ISO with his UTC offset (e.g. 2026-12-01T18:02:11+01:00), inside the existing workout_logs.sets jsonb: tracker tap, Up next tap, by-hand card (a set keeps its first time when the card is re-saved; a new set gets the time of Save), assisted sets, added exercises. No Supabase change needed (jsonb, no new column, so no new grants). Old sets have no `at`; none is invented.
+- Past workouts shows the time small next to each set. `scripts/query-logs.py` adds `set_times` and `rest_gaps_s` per workout row (null where a set has no time). Live query run: old rows return nulls as expected.
+- Checks: npm test 73 pass (new: isoLocal, set clock, rest gaps), build pass, headless 390 px in Europe/Berlin: two taps and a by-hand set stamped, older stamps kept, history shows 18:20 / 18:22 and nothing for an untimed set, no console errors.
