@@ -64,3 +64,7 @@ begin
     alter table public.weight_logs add constraint weight_logs_user_date_time_key unique (user_id, date, time);
   end if;
 end $$;
+
+-- Grants (added 1 Dec after first run: new tables get no default grants on this project).
+grant select, insert, update, delete on public.workout_sessions to authenticated;
+grant all on public.workout_sessions to service_role;
