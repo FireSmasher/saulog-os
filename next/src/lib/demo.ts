@@ -79,6 +79,8 @@ function buhatRows(): WorkoutRow[] {
   return [
     wrow(addDays(t, -5), 'Lower', 'Leg Press', [[90, 12], [90, 12], [90, 12]]),
     wrow(addDays(t, -5), 'Lower', 'Leg Extension', [[45, 15], [45, 14], [45, 13]]),
+    wrow(addDays(t, -4), 'Pull', 'Assisted Pull-Up', [[-20, 8], [-20, 8], [-20, 7]]),
+    wrow(addDays(t, -4), 'Pull', 'Seated Cable Row', [[45, 10], [45, 10], [45, 9]]),
     wrow(addDays(t, -2), 'Full Body', 'Leg Press', [[80, 10], [80, 10], [80, 9]]),
     wrow(addDays(t, -1), 'Upper', 'Barbell Bench Press', [[40, 8], [40, 8], [40, 8]]),
     wrow(t, 'Lower', 'Leg Press', [[95, 10]]),

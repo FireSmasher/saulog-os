@@ -44,16 +44,180 @@ function addDays(date, n) {
 	const [y, m, d] = date.split("-").map(Number);
 	return localDate(new Date(y, m - 1, d + n, 12));
 }
-// src/lib/buhat.ts
+Object.values({
+	"Full Body": [
+		{
+			ex: "Leg Press",
+			sets: "3 x 8-10",
+			cue: "Legs first, every Full Body day"
+		},
+		{
+			ex: "Low-Incline DB Press",
+			alt: ["DB Bench Press"],
+			sets: "3 x 8-10",
+			cue: "Bench at 30 degrees"
+		},
+		{
+			ex: "One-Arm Lat Pulldown",
+			alt: ["One-Arm Lat Pulldown Machine"],
+			sets: "3 x 10-12 /side",
+			cue: ""
+		},
+		{
+			ex: "Cable Fly",
+			sets: "2 x 12-15",
+			cue: "Pair A: fly, then the lateral raise, rest 60-90 s"
+		},
+		{
+			ex: "Single-Arm Cable Lateral Raise",
+			sets: "2 x 12-15 /side",
+			cue: "Pair B with the fly, stay strict"
+		},
+		{
+			ex: "Seated Leg Curl",
+			sets: "2 x 12-15",
+			cue: "Seated, never lying"
+		}
+	],
+	Upper: [
+		{
+			ex: "Barbell Bench Press",
+			sets: "3 x 8",
+			cue: "40 kg, 2 reps short of failure, stop at any back pain"
+		},
+		{
+			ex: "Seated Cable Row",
+			alt: ["Seated Pulley"],
+			sets: "3 x 10-12",
+			cue: ""
+		},
+		{
+			ex: "Single-Arm Cable Lateral Raise",
+			sets: "2 x 12-15 /side",
+			cue: "Stay strict"
+		},
+		{
+			ex: "Overhead Cable Tricep Extension",
+			alt: ["Tricep Extension"],
+			sets: "2 x 10-12",
+			cue: "Pair A: triceps, then the curl, rest 60-90 s"
+		},
+		{
+			ex: "Cable Curl",
+			alt: ["Cable curls"],
+			sets: "2 x 10-12",
+			cue: "Pair B with the triceps"
+		}
+	],
+	Lower: [
+		{
+			ex: "Leg Press",
+			sets: "3 x 10-12",
+			cue: ""
+		},
+		{
+			ex: "Leg Extension",
+			sets: "3 x 12-15",
+			cue: "Recline the seat. Pair A: extension, then the curl"
+		},
+		{
+			ex: "Seated Leg Curl",
+			sets: "3 x 12-15",
+			cue: "Pair B with the extension, seated never lying"
+		},
+		{
+			ex: "Standing Calf Raise",
+			sets: "3 x 15-20",
+			cue: "Pause at the bottom. Pair A: calves, then abduction"
+		},
+		{
+			ex: "Hip Abduction",
+			alt: ["Abduction"],
+			sets: "2 x 12-15",
+			cue: "Pair B with the calves"
+		}
+	],
+	Push: [
+		{
+			ex: "Low-Incline DB Press",
+			alt: ["DB Bench Press"],
+			sets: "3 x 8-10",
+			cue: "Bench at 30 degrees"
+		},
+		{
+			ex: "Seated DB Overhead Press",
+			sets: "2 x 8-10",
+			cue: ""
+		},
+		{
+			ex: "Cable Fly",
+			sets: "2 x 12-15",
+			cue: "Pair A: fly, then the lateral raise, rest 60-90 s"
+		},
+		{
+			ex: "Single-Arm Cable Lateral Raise",
+			sets: "2 x 12-15 /side",
+			cue: "Pair B with the fly, stay strict"
+		},
+		{
+			ex: "Overhead Cable Tricep Extension",
+			alt: ["Tricep Extension"],
+			sets: "2 x 10-12",
+			cue: ""
+		}
+	],
+	Pull: [
+		{
+			ex: "Assisted Pull-Up",
+			alt: ["Assisted Pull Up", "Assisted Pullup"],
+			sets: "3 x 6-10",
+			cue: "Type the help as minus kg, e.g. -20"
+		},
+		{
+			ex: "One-Arm Lat Pulldown",
+			alt: ["One-Arm Lat Pulldown Machine"],
+			sets: "2 x 10-12 /side",
+			cue: ""
+		},
+		{
+			ex: "Seated Cable Row",
+			alt: ["Seated Pulley"],
+			sets: "3 x 10-12",
+			cue: ""
+		},
+		{
+			ex: "Face Pulls",
+			alt: ["Face Pull"],
+			sets: "2 x 15",
+			cue: ""
+		},
+		{
+			ex: "Cable Curl",
+			alt: ["Cable curls"],
+			sets: "2 x 10-12",
+			cue: ""
+		}
+	]
+}).flat().filter((it, i, all) => all.findIndex((x) => x.ex === it.ex) === i);
 const ORDER = [
 	"Full Body",
 	"Upper",
 	"Lower"
 ];
+const SPLITS = [
+	"Full Body",
+	"Upper",
+	"Lower",
+	"Push",
+	"Pull"
+];
 function todaySplit(rows, today) {
-	const todays = rows.filter((r) => r.date === today && ORDER.includes(r.split));
+	const todays = rows.filter((r) => r.date === today && SPLITS.includes(r.split));
 	if (todays.length) return todays[todays.length - 1].split;
-	const past = rows.filter((r) => r.date < today && ORDER.includes(r.split)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+	return rotationNext(rows, today);
+}
+function rotationNext(rows, today, includeToday = false) {
+	const past = rows.filter((r) => (includeToday ? r.date <= today : r.date < today) && ORDER.includes(r.split)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 	const last = past[past.length - 1];
 	if (!last) return "Full Body";
 	return ORDER[(ORDER.indexOf(last.split) + 1) % ORDER.length];
