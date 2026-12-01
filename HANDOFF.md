@@ -821,3 +821,9 @@ New app source in `next/` (Vite + React + TypeScript), built and served at the /
 - Every set now carries `at`, ISO with his UTC offset (e.g. 2026-12-01T18:02:11+01:00), inside the existing workout_logs.sets jsonb: tracker tap, Up next tap, by-hand card (a set keeps its first time when the card is re-saved; a new set gets the time of Save), assisted sets, added exercises. No Supabase change needed (jsonb, no new column, so no new grants). Old sets have no `at`; none is invented.
 - Past workouts shows the time small next to each set. `scripts/query-logs.py` adds `set_times` and `rest_gaps_s` per workout row (null where a set has no time). Live query run: old rows return nulls as expected.
 - Checks: npm test 73 pass (new: isoLocal, set clock, rest gaps), build pass, headless 390 px in Europe/Berlin: two taps and a by-hand set stamped, older stamps kept, history shows 18:20 / 18:22 and nothing for an untimed set, no console errors.
+
+## UPDATE 2026-12-01 evening 2 (Sevro): full dates, quiet set times
+- Edwin: "Do not like the year month day set up, make it full. and make the time smaller too as is it not that important. also you can put it below or the middle".
+- `next/src/lib/dates.ts` fullDate: "Tuesday, 1 December 2026" (en-GB, Berlin). Used in Past workouts and the Weight card. Storage stays YYYY-MM-DD.
+- Set time: 10 px, muted (--ink2), centred under its set, 24 h HH:MM. Weight list: time under the date, same style.
+- Checks: npm test 74 pass, build pass, headless 390 px screenshots of Past workouts and Weight looked at.

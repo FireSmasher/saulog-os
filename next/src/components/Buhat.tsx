@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Move } from './Move'
 import '../styles/buhat.css'
 import { localDate } from '../lib/day'
+import { fullDate } from '../lib/dates'
 import {
   clockActive,
   clockPaused,
@@ -922,7 +923,7 @@ export function Buhat({ api, footer, top, onToast }: Props) {
             <div key={d.date} className="history-day">
               <button className="ex-row history-head" aria-expanded={openDay === d.date} onClick={() => setOpenDay((o) => (o === d.date ? null : d.date))}>
                 <span className="ex-text">
-                  <span className="food-name">{todayLabel(new Date(d.date + 'T12:00:00'))}</span>
+                  <span className="food-name">{fullDate(d.date)}</span>
                   <span className="food-sub">
                     {d.splits.join(' + ') || 'Workout'} · {d.rows.length} {d.rows.length === 1 ? "exercise" : "exercises"} · {d.sets} sets
                     {times[d.date] ? ` · ${minutes(times[d.date].active)} active` : ''}
@@ -944,9 +945,11 @@ export function Buhat({ api, footer, top, onToast }: Props) {
                         <span className="food-name">{x.exercise}</span>
                         <span className="food-sub history-sets">
                           {x.sets.map((st, k) => (
-                            <span key={k}>
-                              {fmtKg(st.weight)} × {st.reps}
-                              {setTimeOf(st) && <small className="set-time"> {setTimeOf(st)}</small>}
+                            <span key={k} className="set-cell">
+                              <span>
+                                {fmtKg(st.weight)} × {st.reps}
+                              </span>
+                              {setTimeOf(st) && <small className="set-time">{setTimeOf(st)}</small>}
                             </span>
                           ))}
                           {x.sets.some((st) => st.weight < 0) && <span>(assisted)</span>}

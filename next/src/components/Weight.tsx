@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { localDate, localTime } from '../lib/day'
+import { fullDate } from '../lib/dates'
 import { parseWeight, weightTrend, type WeightRow } from '../lib/weight'
 
 // Bodyweight card (Edwin, 1 Dec 2026). Every weigh-in goes to Supabase (weight_logs); one
@@ -92,7 +93,7 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
         <div>
           <h2 className="card-title">Weight</h2>
           <span className="small muted">
-            {t.last ? `Last ${t.last.kg} kg · ${t.last.date === today ? 'today' : t.last.date}` : 'No weigh-ins yet'}
+            {t.last ? `Last ${t.last.kg} kg · ${t.last.date === today ? 'today' : fullDate(t.last.date)}` : 'No weigh-ins yet'}
             {t.avg !== null ? ` · 7-day avg ${t.avg} kg` : ''}
             {t.change !== null ? ` (${t.change > 0 ? '+' : ''}${t.change} kg vs week before)` : ''}
           </span>
@@ -136,9 +137,9 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
         <ul className="weight-list">
           {recent.slice(0, all ? 60 : 5).map((r) => (
             <li key={key(r)}>
-              <span>
-                {r.date}
-                {r.time ? ` ${r.time}` : ''}
+              <span className="weight-when">
+                {fullDate(r.date)}
+                {r.time && <small className="set-time">{r.time.slice(0, 5)}</small>}
               </span>
               <strong>{r.kg} kg</strong>
             </li>

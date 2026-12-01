@@ -747,8 +747,29 @@
   gap: 2px 10px;
 }
 
+.set-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.25;
+}
+
+/* Edwin 1 Dec: time is small, quiet, under the set */
 .set-time {
-  font-size: 11px;
-  opacity: 0.6;
+  display: block;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--ink2);
+  opacity: 0.55;
+  letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
+}
+
+.weight-when {
+  display: flex;
+  flex-direction: column;
+}
+
+.weight-list li {
+  align-items: center;
 }
