@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bestCount, exerciseState, GUIDE, groupWords, isBest, parseTarget, setsLabel, todaySplit, workedToday, type WorkoutRow } from './buhat.ts'
+import { bestCount, clockActive, clockPaused, exerciseState, GUIDE, groupWords, isBest, parseTarget, rotationNext, setsLabel, todaySplit, workedToday, workoutDays, type WorkoutRow } from './buhat.ts'
 
 let n = 0
 const row = (date: string, split: string, exercise: string, sets: [number, number][], time = '18:00'): WorkoutRow => ({
@@ -63,4 +63,43 @@ test('muscles worked and labels', () => {
   assert.ok(w.helper.has('deltoids') && !w.helper.has('chest'))
   assert.equal(groupWords(w.main), 'Chest · Legs')
   assert.equal(setsLabel([{ weight: 80, reps: 10 }, { weight: 80, reps: 9 }]), '80 kg × 10, 9')
+})
+
+test('push and pull: picked by hand, outside the rotation', () => {
+  const rows = [row('2026-11-30', 'Lower', 'Leg Press', [[50, 10]]), row('2026-12-01', 'Pull', 'Seated Cable Row', [[45, 10]])]
+  assert.equal(todaySplit(rows, '2026-12-01'), 'Pull') // started today: stay on it
+  assert.equal(todaySplit(rows, '2026-12-02'), 'Full Body') // a Pull day does not move the rotation
+  assert.equal(rotationNext(rows, '2026-12-01', true), 'Full Body')
+  for (const s of ['Push', 'Pull'] as const) assert.ok(!GUIDE[s].some((g) => /barbell|pec deck|hack squat|deadlift/i.test(g.ex)))
+})
+
+test('assisted pull-ups: minus kg, less help is progress', () => {
+  const ap = GUIDE.Pull[0]
+  assert.deepEqual(exerciseState(ap, [], '2026-12-01').next, { weight: -20, reps: 6 })
+  const top = exerciseState(ap, [row('2026-11-28', 'Pull', 'Assisted Pull-Up', [[-20, 10], [-20, 10], [-20, 10]])], '2026-12-01')
+  assert.deepEqual(top.next, { weight: -17.5, reps: 6 })
+  assert.match(top.nudge, /less help/)
+  const near = exerciseState(ap, [row('2026-11-28', 'Pull', 'Assisted Pull-Up', [[-2.5, 10], [-2.5, 10], [-2.5, 10]])], '2026-12-01')
+  assert.equal(near.next!.weight, 0) // never past zero
+  const hist = [row('2026-11-28', 'Pull', 'Assisted Pull-Up', [[-20, 8]])]
+  assert.equal(isBest(hist, ap, { weight: -20, reps: 9 }), true) // more reps, same help
+  assert.equal(isBest(hist, ap, { weight: -15, reps: 8 }), true) // less help
+  assert.equal(isBest(hist, ap, { weight: -25, reps: 8 }), false) // more help is not a best
+  assert.equal(setsLabel([{ weight: -20, reps: 8 }]), '-20 kg × 8 (assisted)')
+})
+
+test('history days, newest first', () => {
+  const d = workoutDays([row('2026-11-28', 'Pull', 'A', [[1, 1]], '18:05'), row('2026-11-30', 'Lower', 'B', [[1, 1], [1, 2]]), row('2026-11-28', 'Pull', 'C', [[1, 1]], '18:00')])
+  assert.deepEqual(d.map((x) => x.date), ['2026-11-30', '2026-11-28'])
+  assert.deepEqual(d[1].rows.map((r) => r.exercise), ['C', 'A'])
+  assert.equal(d[0].sets, 2)
+})
+
+test('workout clock leaves paused time out', () => {
+  const c = { date: '2026-12-01', start: 0, paused: 5 * 60_000, pauseAt: null, end: 50 * 60_000 }
+  assert.equal(clockActive(c, 0), 45 * 60_000)
+  assert.equal(clockPaused(c, 0), 5 * 60_000)
+  const live = { ...c, end: null, pauseAt: 40 * 60_000 }
+  assert.equal(clockActive(live, 46 * 60_000), 35 * 60_000) // paused since minute 40
+  assert.equal(clockPaused(live, 46 * 60_000), 11 * 60_000)
 })

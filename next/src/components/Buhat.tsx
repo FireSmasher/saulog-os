@@ -3,13 +3,20 @@ import { Move } from './Move'
 import '../styles/buhat.css'
 import { localDate } from '../lib/day'
 import {
+  clockActive,
+  clockPaused,
   exerciseState,
   fmtKg,
+  isAssisted,
+  rotationNext,
+  SPLITS,
+  workoutDays,
+  type Clock,
   GUIDE,
+  GUIDE_ALL,
   groupWords,
   isBest,
   sameExercise,
-  ORDER,
   restSeconds,
   setsLabel,
   todaySplit,
@@ -40,6 +47,27 @@ type Props = { api: BuhatApi; footer?: ReactNode; onToast: (text: string, action
 
 type Rest = { endAt: number; total: number; best: { name: string; set: WSet } | null }
 const REST_KEY = 'saulog-next-rest'
+const CLOCK_KEY = 'saulog-next-clock'
+const SESSIONS_KEY = 'saulog-next-sessions' // date -> { active, paused } in ms, this phone only
+type SessionTimes = Record<string, { active: number; paused: number }>
+function readJson<T>(k: string, fallback: T): T {
+  try {
+    return (JSON.parse(localStorage.getItem(k) || 'null') as T) ?? fallback
+  } catch {
+    return fallback
+  }
+}
+function writeJson(k: string, v: unknown) {
+  try {
+    if (v === null) localStorage.removeItem(k)
+    else localStorage.setItem(k, JSON.stringify(v))
+  } catch {
+    // storage full or blocked: fine
+  }
+}
+const ADDED_KEY = 'saulog-next-added' // date -> exercise names he added to that day, this phone only
+type GuideItemT = (typeof GUIDE)[SplitName][number]
+const minutes = (ms: number) => `${Math.round(ms / 60_000)} min`
 
 function todayLabel(date = new Date()): string {
   return `${date.toLocaleDateString('en-GB', { weekday: 'long' })}, ${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
@@ -53,6 +81,12 @@ export function parseNum(text: string): number | null {
   return text.trim() !== '' && Number.isFinite(n) && n >= 0 ? n : null
 }
 
+// Kilos may be minus: the help on an assisted machine (-20 = 20 kg of help).
+export function parseKg(text: string): number | null {
+  const n = Number(text.trim().replace(',', '.').replace('−', '-'))
+  return text.trim() !== '' && Number.isFinite(n) ? n : null
+}
+
 function NumField({ label, value, decimal, onChange }: { label: string; value: number; decimal: boolean; onChange: (n: number) => void }) {
   const [text, setText] = useState(String(value))
   const focused = useRef(false)
@@ -64,7 +98,7 @@ function NumField({ label, value, decimal, onChange }: { label: string; value: n
       className="num-field"
       aria-label={label}
       inputMode={decimal ? 'decimal' : 'numeric'}
-      pattern={decimal ? '[0-9]*[.,]?[0-9]*' : '[0-9]*'}
+      pattern={decimal ? '-?[0-9]*[.,]?[0-9]*' : '[0-9]*'}
       enterKeyHint="done"
       value={text}
       onFocus={(e) => {
@@ -78,7 +112,7 @@ function NumField({ label, value, decimal, onChange }: { label: string; value: n
       onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
       onChange={(e) => {
         setText(e.target.value)
-        const n = parseNum(e.target.value)
+        const n = decimal ? parseKg(e.target.value) : parseNum(e.target.value)
         if (n !== null && (decimal || (Number.isInteger(n) && n > 0))) onChange(Math.round(n * 100) / 100)
       }}
     />
@@ -114,7 +148,7 @@ const draftOf = (sets: WSet[]): Draft[] => sets.map((x) => ({ w: String(x.weight
 
 // Log by hand: any exercise, any day, any number of sets. An exercise already logged
 // that day opens with its sets so a wrong one can be fixed.
-function ManualSheet({ rows, names, start, today, onClose, onSave }: {
+function ManualPanel({ rows, names, start, today, onClose, onSave }: {
   rows: WorkoutRow[]
   names: string[]
   start: { name: string; date: string }
@@ -125,7 +159,13 @@ function ManualSheet({ rows, names, start, today, onClose, onSave }: {
   const [name, setName] = useState(start.name)
   const [date, setDate] = useState(start.date)
   const [sets, setSets] = useState<Draft[]>([{ w: '', r: '' }])
+  const [assisted, setAssisted] = useState(isAssisted(start.name))
   const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    setName(start.name)
+    setDate(start.date)
+    setAssisted(isAssisted(start.name))
+  }, [start])
   const existing = useMemo(
     () => (name.trim() ? rows.filter((r) => r.date === date && sameExercise({ ex: name, sets: '', cue: '' }, r.exercise)).at(-1) ?? null : null),
     [rows, name, date],
@@ -134,14 +174,19 @@ function ManualSheet({ rows, names, start, today, onClose, onSave }: {
   useEffect(() => {
     if (existing && loaded.current !== existing.id) {
       loaded.current = existing.id
-      setSets(draftOf(existing.sets))
+      const help = existing.sets.some((x) => x.weight < 0)
+      setAssisted(help)
+      setSets(draftOf(help ? existing.sets.map((x) => ({ ...x, weight: Math.abs(x.weight) })) : existing.sets))
     } else if (!existing && loaded.current) {
       loaded.current = null
       setSets([{ w: '', r: '' }])
     }
   }, [existing])
 
-  const parsed = sets.map((d) => ({ weight: parseNum(d.w), reps: parseNum(d.r) }))
+  const parsed = sets.map((d) => {
+    const w = parseKg(d.w)
+    return { weight: w === null ? null : assisted ? -Math.abs(w) : w, reps: parseNum(d.r) }
+  })
   const filled = parsed.filter((p) => p.weight !== null || p.reps !== null)
   const bad = filled.some((p) => p.weight === null || p.reps === null || !Number.isInteger(p.reps) || p.reps < 1)
   const clean: WSet[] = filled.filter(() => !bad).map((p) => ({ weight: p.weight!, reps: p.reps! }))
@@ -160,10 +205,8 @@ function ManualSheet({ rows, names, start, today, onClose, onSave }: {
   }
 
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet manual-sheet" role="dialog" aria-label="Log by hand" onClick={(e) => e.stopPropagation()}>
-        <span className="sheet-grip" />
-        <h2 className="sheet-title">Log by hand</h2>
+    <section className="glass card manual-sheet manual-inline" aria-label="Log by hand">
+        <h2 className="card-title manual-full">Log by hand</h2>
         <label className="field manual-full">
           Exercise
           <input list="buhat-names" value={name} placeholder="DB Bench Press" autoCapitalize="words" onChange={(e) => setName(e.target.value)} />
@@ -177,6 +220,10 @@ function ManualSheet({ rows, names, start, today, onClose, onSave }: {
           Day
           <input type="date" value={date} max={today} onChange={(e) => e.target.value && setDate(e.target.value)} />
         </label>
+        <label className="manual-full assist-toggle">
+          <input type="checkbox" checked={assisted} onChange={(e) => setAssisted(e.target.checked)} />
+          Assisted machine: kg is the help, saved as minus kg
+        </label>
         {existing && <span className="small muted manual-full">Already logged that day: {setsLabel(existing.sets)}. Saving replaces it.</span>}
         <div className="manual-sets manual-full">
           {sets.map((d, i) => (
@@ -184,7 +231,7 @@ function ManualSheet({ rows, names, start, today, onClose, onSave }: {
               <span className="small muted">Set {i + 1}</span>
               <label className="manual-num">
                 <input aria-label={`Set ${i + 1} kg`} inputMode="decimal" placeholder="kg" value={d.w} onChange={(e) => put(i, 'w', e.target.value)} />
-                <small>kg</small>
+                <small>{assisted ? 'kg help' : 'kg'}</small>
               </label>
               <span className="muted">×</span>
               <label className="manual-num">
@@ -210,8 +257,7 @@ function ManualSheet({ rows, names, start, today, onClose, onSave }: {
         <button className="link-btn" onClick={onClose}>
           Cancel
         </button>
-      </div>
-    </div>
+    </section>
   )
 }
 
@@ -314,6 +360,59 @@ export function Buhat({ api, footer, onToast }: Props) {
   })
   const [kain, setKain] = useState<KainData | null>(() => api.readKain())
   const today = localDate()
+  const [clock, setClock] = useState<Clock | null>(() => {
+    const c = readJson<Clock | null>(CLOCK_KEY, null)
+    return c && c.date === localDate() ? c : null
+  })
+  const [times, setTimes] = useState<SessionTimes>(() => readJson<SessionTimes>(SESSIONS_KEY, {}))
+  const [tick, setTick] = useState(Date.now())
+  const [openDay, setOpenDay] = useState<string | null>(null)
+  const [historyCount, setHistoryCount] = useState(7)
+  const manualRef = useRef<HTMLDivElement>(null)
+  const [added, setAdded] = useState<Record<string, string[]>>(() => readJson<Record<string, string[]>>(ADDED_KEY, {}))
+  const [adding, setAdding] = useState<string | null>(null)
+  function addExercise(name: string) {
+    const n = name.trim()
+    if (!n) return
+    const list = added[today] ?? []
+    if (list.some((x) => x.toLowerCase() === n.toLowerCase())) return setAdding(null)
+    // Keep only today's list: old days are history already.
+    const next = { [today]: [...list, n] }
+    setAdded(next)
+    writeJson(ADDED_KEY, next)
+    setAdding(null)
+    onToast(`${n} added to today`)
+  }
+
+  useEffect(() => writeJson(CLOCK_KEY, clock), [clock])
+  useEffect(() => {
+    if (!clock || clock.end !== null) return
+    const t = window.setInterval(() => setTick(Date.now()), 1000)
+    return () => window.clearInterval(t)
+  }, [clock])
+
+  // The workout clock starts with the first set of the day (tracker or by hand).
+  function startClock() {
+    setClock((c) => (c && c.date === today ? c : { date: today, start: Date.now(), paused: 0, pauseAt: null, end: null }))
+  }
+  function togglePause() {
+    const now = Date.now()
+    setClock((c) => c && (c.pauseAt !== null ? { ...c, paused: c.paused + (now - c.pauseAt), pauseAt: null } : { ...c, pauseAt: now }))
+  }
+  function finishWorkout() {
+    if (!clock) return
+    const now = Date.now()
+    const done = { ...clock, end: now }
+    const t = { ...times, [today]: { active: clockActive(done, now), paused: clockPaused(done, now) } }
+    setClock(done)
+    setTimes(t)
+    writeJson(SESSIONS_KEY, t)
+    setRest(null)
+    onToast(`Workout done · ${minutes(t[today].active)} active, ${minutes(t[today].paused)} paused`)
+  }
+  function resumeWorkout() {
+    setClock((c) => c && { ...c, end: null, paused: c.paused + (Date.now() - (c.end ?? Date.now())) })
+  }
 
   const refresh = useCallback(async () => {
     try {
@@ -351,7 +450,15 @@ export function Buhat({ api, footer, onToast }: Props) {
   }, [rest])
 
   const split = override ?? (rows ? todaySplit(rows, today) : 'Full Body')
-  const states = useMemo(() => (rows ? GUIDE[split].map((item) => exerciseState(item, rows, today, split)) : []), [rows, split, today])
+  // Today's plan: the session's template plus anything he added for today.
+  const plan = useMemo<GuideItemT[]>(() => {
+    const base = GUIDE[split]
+    const extra = (added[today] ?? [])
+      .filter((n) => !base.some((it) => sameExercise(it, n)))
+      .map((n) => GUIDE_ALL.find((it) => sameExercise(it, n)) ?? { ex: n, sets: isAssisted(n) ? '3 x 6-10' : '3 x 8-12', cue: 'Added today' })
+    return [...base, ...extra]
+  }, [split, added, today])
+  const states = useMemo(() => (rows ? plan.map((item) => exerciseState(item, rows, today, split)) : []), [rows, plan, split, today])
   const firstOpen = states.findIndex((s) => !s.complete)
   const curIndex = selected !== null && states[selected] && !states[selected].complete ? selected : firstOpen
   const cur = curIndex >= 0 ? states[curIndex] : null
@@ -360,7 +467,9 @@ export function Buhat({ api, footer, onToast }: Props) {
   const r = kain ? rewardsOf(kain, today) : null
   const allDone = states.length > 0 && firstOpen === -1
   const setsToday = states.reduce((t, s) => t + s.done.length, 0)
-  const nextSplit = ORDER[(ORDER.indexOf(split) + 1) % ORDER.length]
+  const nextSplit = rows ? rotationNext(rows, today, true) : 'Full Body'
+  const days = useMemo(() => (rows ? workoutDays(rows).filter((d) => d.date !== today) : []), [rows, today])
+  const curAssisted = !!cur && (isAssisted(cur.item.ex) || (shown?.weight ?? 0) < 0)
 
   // The newest set logged today, for Undo.
   const lastToday = useMemo(() => {
@@ -371,8 +480,11 @@ export function Buhat({ api, footer, onToast }: Props) {
 
   function change(field: 'weight' | 'reps', dir: -1 | 1) {
     if (!shown) return
-    const step = field === 'weight' ? (shown.weight >= 40 ? 2.5 : shown.weight < 10 ? 0.5 : 1) : 1
-    setEdit({ ...shown, [field]: Math.max(field === 'weight' ? 0 : 1, Math.round((shown[field] + dir * step) * 10) / 10) })
+    const a = Math.abs(shown.weight)
+    const step = field === 'weight' ? (a >= 40 ? 2.5 : a < 10 ? 0.5 : 1) : 1
+    const min = field === 'weight' ? (curAssisted ? -500 : 0) : 1
+    const v = Math.max(min, Math.round((shown[field] + dir * step) * 10) / 10)
+    setEdit({ ...shown, [field]: field === 'weight' && curAssisted ? Math.min(0, v) : v })
   }
 
   function setTo(field: 'weight' | 'reps', n: number) {
@@ -382,8 +494,8 @@ export function Buhat({ api, footer, onToast }: Props) {
 
   // Today's rows that are not in this session's plan (a swap, an extra), shown under the list.
   const extras = useMemo(
-    () => (rows ? rows.filter((x) => x.date === today && x.sets.length && !GUIDE[split].some((it) => sameExercise(it, x.exercise))) : []),
-    [rows, today, split],
+    () => (rows ? rows.filter((x) => x.date === today && x.sets.length && !plan.some((it) => sameExercise(it, x.exercise))) : []),
+    [rows, today, plan],
   )
   const names = useMemo(() => {
     const all = [...Object.values(GUIDE).flatMap((g) => g.flatMap((it) => [it.ex, ...(it.alt ?? [])])), ...(rows ?? []).map((x) => x.exercise)]
@@ -394,7 +506,7 @@ export function Buhat({ api, footer, onToast }: Props) {
 
   async function saveManual(row: WorkoutRow | null, exercise: string, sets: WSet[], date: string): Promise<boolean> {
     if (!rows) return false
-    const daySplit = row?.split ?? rows.find((x) => x.date === date && ORDER.includes(x.split as SplitName))?.split ?? split
+    const daySplit = row?.split ?? rows.find((x) => x.date === date && SPLITS.includes(x.split as SplitName))?.split ?? split
     try {
       const saved = await api.saveSets(row, daySplit, exercise, sets, date)
       const next = row ? (saved ? rows.map((x) => (x.id === saved.id ? saved : x)) : rows.filter((x) => x.id !== row.id)) : saved ? [...rows, saved] : rows
@@ -408,6 +520,13 @@ export function Buhat({ api, footer, onToast }: Props) {
         setKain(k)
       }
       onToast(saved ? `Saved ${exercise} ${setsLabel(saved.sets)}` : `Removed ${exercise}`)
+      // Logged by hand today counts like a tracked set: clock runs, rest timer starts.
+      if (saved && date === today && !(clock && clock.end !== null)) {
+        startClock()
+        const st = plan.find((it) => sameExercise(it, exercise))
+        const total = st ? restSeconds(exerciseState(st, next, today, split).target) : 135
+        setRest({ endAt: Date.now() + total * 1000, total, best: null })
+      }
       return true
     } catch {
       onToast('Not saved. Check your connection and try again.')
@@ -422,6 +541,7 @@ export function Buhat({ api, footer, onToast }: Props) {
     try {
       const saved = await api.saveSet(cur.row, split, cur.row?.exercise ?? cur.item.ex, set, today)
       navigator.vibrate?.(15)
+      startClock()
       const next = cur.row ? rows.map((x) => (x.id === saved.id ? saved : x)) : [...rows, saved]
       setRows(next)
       api.writeCache(next)
@@ -485,7 +605,7 @@ export function Buhat({ api, footer, onToast }: Props) {
       </header>
 
       <div className="split-chips" role="group" aria-label="Session">
-        {ORDER.map((s) => (
+        {SPLITS.map((s) => (
           <button
             key={s}
             className={s === split ? 'when-chip on' : 'when-chip'}
@@ -499,6 +619,35 @@ export function Buhat({ api, footer, onToast }: Props) {
           </button>
         ))}
       </div>
+
+      {clock && (
+        <section className="glass workout-clock" aria-label="Workout clock">
+          <span className="clock-text">
+            <small>{clock.end !== null ? 'Workout done' : clock.pauseAt !== null ? 'Paused' : 'Workout'}</small>
+            <strong>{mmss(clockActive(clock, tick) / 1000)}</strong>
+            <small className="muted">
+              active
+              {clockPaused(clock, tick) >= 1000 ? ` · ${mmss(clockPaused(clock, tick) / 1000)} paused, not counted` : ''}
+            </small>
+          </span>
+          {clock.end === null ? (
+            <span className="clock-actions">
+              <button className="way" onClick={togglePause}>
+                {clock.pauseAt !== null ? 'Resume' : 'Pause'}
+              </button>
+              <button className="way" onClick={finishWorkout}>
+                Finish
+              </button>
+            </span>
+          ) : (
+            <span className="clock-actions">
+              <button className="way" onClick={resumeWorkout}>
+                Keep going
+              </button>
+            </span>
+          )}
+        </section>
+      )}
 
       {error && !rows && <section className="glass card small muted">Could not load your workouts: {error}</section>}
       {!rows && !error && <section className="glass card small muted">Loading your workouts</section>}
@@ -544,6 +693,7 @@ export function Buhat({ api, footer, onToast }: Props) {
               <button className="next-set-big" onClick={() => setEditing((e) => !e)} aria-label="Change weight or reps">
                 {fmtKg(shown.weight).replace(' kg', '')}
                 <small> kg</small> × {shown.reps}
+                {shown.weight < 0 && <small className="assist-tag"> assisted</small>}
               </button>
               <span className="next-set-last">
                 {cur.last.length ? `Last time ${setsLabel(cur.last)}` : cur.item.cue || cur.nudge}
@@ -558,8 +708,14 @@ export function Buhat({ api, footer, onToast }: Props) {
             <div className="next-set-edit">
               <Stepper label="weight" unit="kg" decimal value={shown.weight} onStep={(d) => change('weight', d)} onSet={(n) => setTo('weight', n)} />
               <Stepper label="reps" unit="reps" decimal={false} value={shown.reps} onStep={(d) => change('reps', d)} onSet={(n) => setTo('reps', n)} />
+              <button className="way assist-flip" onClick={() => setTo('weight', -shown.weight || -20)}>
+                {shown.weight < 0 ? 'Assisted: minus kg is the help. Tap for normal kg' : 'Assisted machine? Tap for minus kg'}
+              </button>
             </div>
           )}
+          <button className="link-btn manual-inline-open" onClick={() => setManual({ name: cur.row?.exercise ?? cur.item.ex, date: today })}>
+            Type several sets by hand
+          </button>
           {!editing && cur.nudge && cur.last.length > 0 && <span className="next-set-nudge">{cur.nudge}</span>}
         </section>
       ) : rows && allDone ? (
@@ -572,6 +728,12 @@ export function Buhat({ api, footer, onToast }: Props) {
           <span className="next-set-last">Next time: {nextSplit}</span>
         </section>
       ) : null}
+
+      {rows && manual && (
+        <div ref={manualRef}>
+          <ManualPanel rows={rows} names={names} start={manual} today={today} onClose={() => setManual(null)} onSave={saveManual} />
+        </div>
+      )}
 
       {rows && lastToday && !rest && (
         <button className="link-btn undo-set" onClick={undoLast}>
@@ -616,9 +778,7 @@ export function Buhat({ api, footer, onToast }: Props) {
                     ? s.complete
                       ? setsLabel(s.done)
                       : `Set ${s.done.length + 1} of ${s.target.sets} · ${setsLabel(s.done)}`
-                    : i === curIndex
-                      ? `Set 1 of ${s.target.sets}`
-                      : s.item.sets.replace(' x ', ' × ')}
+                    : `${i === curIndex ? `Set 1 of ${s.target.sets}` : s.item.sets.replace(' x ', ' × ')}${s.last.length ? ` · last ${setsLabel(s.last)}` : ''}`}
                 </span>
               </span>
             </button>
@@ -636,13 +796,93 @@ export function Buhat({ api, footer, onToast }: Props) {
           ))}
         </section>
       )}
-      {rows && (
-        <button className="way manual-open" onClick={() => setManual({ name: '', date: today })}>
+      {rows && adding === null && (
+        <button className="way manual-open" onClick={() => setAdding('')}>
+          <PlusIcon /> Add exercise to today
+        </button>
+      )}
+      {rows && adding !== null && (
+        <section className="glass card add-ex" aria-label="Add exercise to today">
+          <label className="field manual-full">
+            Add any exercise to today
+            <input
+              list="buhat-add-names"
+              value={adding}
+              autoFocus
+              placeholder="Assisted Pull-Up"
+              autoCapitalize="words"
+              enterKeyHint="done"
+              onChange={(e) => setAdding(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && addExercise(adding)}
+            />
+            <datalist id="buhat-add-names">
+              {names.map((n) => (
+                <option key={n} value={n} />
+              ))}
+            </datalist>
+          </label>
+          <div className="clock-actions">
+            <button className="btn" disabled={!adding.trim()} onClick={() => addExercise(adding)}>
+              Add
+            </button>
+            <button className="link-btn" onClick={() => setAdding(null)}>
+              Cancel
+            </button>
+          </div>
+        </section>
+      )}
+      {rows && !manual && (
+        <button
+          className="way manual-open"
+          onClick={() => {
+            setManual({ name: '', date: today })
+            window.setTimeout(() => manualRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+          }}
+        >
           <PlusIcon /> Log by hand
         </button>
       )}
-      {rows && manual && (
-        <ManualSheet rows={rows} names={names} start={manual} today={today} onClose={() => setManual(null)} onSave={saveManual} />
+      {rows && days.length > 0 && (
+        <section className="glass card history" aria-label="Past workouts">
+          <h2 className="card-title">Past workouts</h2>
+          {days.slice(0, historyCount).map((d) => (
+            <div key={d.date} className="history-day">
+              <button className="ex-row history-head" aria-expanded={openDay === d.date} onClick={() => setOpenDay((o) => (o === d.date ? null : d.date))}>
+                <span className="ex-text">
+                  <span className="food-name">{todayLabel(new Date(d.date + 'T12:00:00'))}</span>
+                  <span className="food-sub">
+                    {d.splits.join(' + ') || 'Workout'} · {d.rows.length} {d.rows.length === 1 ? "exercise" : "exercises"} · {d.sets} sets
+                    {times[d.date] ? ` · ${minutes(times[d.date].active)} active` : ''}
+                  </span>
+                </span>
+                <span className="history-caret">{openDay === d.date ? '−' : '+'}</span>
+              </button>
+              {openDay === d.date && (
+                <ul className="history-list">
+                  {d.rows.map((x) => (
+                    <li key={x.id}>
+                      <button
+                        className="history-ex"
+                        onClick={() => {
+                          setManual({ name: x.exercise, date: d.date })
+                          window.setTimeout(() => manualRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+                        }}
+                      >
+                        <span className="food-name">{x.exercise}</span>
+                        <span className="food-sub">{setsLabel(x.sets)}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))}
+          {days.length > historyCount && (
+            <button className="link-btn" onClick={() => setHistoryCount((n) => n + 14)}>
+              Show older workouts
+            </button>
+          )}
+        </section>
       )}
       {footer}
     </>
