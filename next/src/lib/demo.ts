@@ -80,7 +80,7 @@ function buhatRows(): WorkoutRow[] {
     wrow(addDays(t, -5), 'Lower', 'Leg Press', [[90, 12], [90, 12], [90, 12]]),
     wrow(addDays(t, -5), 'Lower', 'Leg Extension', [[45, 15], [45, 14], [45, 13]]),
     wrow(addDays(t, -4), 'Pull', 'Assisted Pull-Up', [[-20, 8], [-20, 8], [-20, 7]]),
-    wrow(addDays(t, -4), 'Pull', 'Seated Cable Row', [[45, 10], [45, 10], [45, 9]]),
+    { ...wrow(addDays(t, -4), 'Pull', 'Seated Cable Row', []), sets: [{ weight: 45, reps: 10, at: `${addDays(t, -4)}T18:20:05+01:00` }, { weight: 45, reps: 10, at: `${addDays(t, -4)}T18:22:31+01:00` }, { weight: 45, reps: 9 }] },
     wrow(addDays(t, -2), 'Full Body', 'Leg Press', [[80, 10], [80, 10], [80, 9]]),
     wrow(addDays(t, -1), 'Upper', 'Barbell Bench Press', [[40, 8], [40, 8], [40, 8]]),
     wrow(t, 'Lower', 'Leg Press', [[95, 10]]),
@@ -90,7 +90,7 @@ let demoRows: WorkoutRow[] | null = null
 export const demoBuhat: BuhatApi = {
   load: async () => (demoRows ??= buhatRows()),
   saveSet: async (row, split, exercise, set, date) => {
-    const r = row ? { ...row, sets: [...row.sets, set] } : wrow(date, split, exercise, [[set.weight, set.reps]])
+    const r = row ? { ...row, sets: [...row.sets, set] } : { ...wrow(date, split, exercise, []), sets: [set] }
     demoRows = row ? demoRows!.map((x) => (x.id === r.id ? r : x)) : [...demoRows!, r]
     return r
   },
@@ -99,7 +99,7 @@ export const demoBuhat: BuhatApi = {
       demoRows = demoRows!.filter((x) => x.id !== row.id)
       return null
     }
-    const r = row ? { ...row, sets } : wrow(date, split, exercise, sets.map((s): [number, number] => [s.weight, s.reps]))
+    const r = row ? { ...row, sets } : { ...wrow(date, split, exercise, []), sets }
     demoRows = row ? demoRows!.map((x) => (x.id === r.id ? r : x)) : [...demoRows!, r]
     return r
   },

@@ -1,7 +1,28 @@
 // Buhat (phase 5): pure logic. The guide, which session is next, the pre-filled next set,
 // true bests, and which muscles worked. Tested by `npm test`.
 
-export type WSet = { weight: number; reps: number }
+// `at`: when the set was logged, ISO with his UTC offset (Edwin, 1 Dec 2026: "workout times
+// should always be noted every tap i put in as a set"). Older sets have none; none is invented.
+export type WSet = { weight: number; reps: number; at?: string }
+
+// Now as ISO with the local offset, e.g. 2026-12-01T18:02:11+01:00.
+export function isoLocal(d = new Date()): string {
+  const p = (n: number) => String(Math.trunc(Math.abs(n))).padStart(2, '0')
+  const off = -d.getTimezoneOffset()
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${off >= 0 ? '+' : '-'}${p(off / 60)}:${p(off % 60)}`
+}
+
+// HH:MM from a set's own stamp (the time he typed it in, in his zone then), '' when none.
+export const setClock = (s: WSet) => (s.at && /T(\d{2}:\d{2})/.test(s.at) ? s.at.match(/T(\d{2}:\d{2})/)![1] : '')
+
+// Seconds between consecutive stamped sets (rest gaps); null where either side has no time.
+export function restGaps(sets: WSet[]): (number | null)[] {
+  return sets.slice(1).map((s, i) => {
+    const a = sets[i].at ? Date.parse(sets[i].at!) : NaN
+    const b = s.at ? Date.parse(s.at) : NaN
+    return Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) / 1000) : null
+  })
+}
 export type WorkoutRow = { id: string; date: string; time: string; split: string; exercise: string; sets: WSet[] }
 
 export type SplitName = 'Full Body' | 'Upper' | 'Lower' | 'Push' | 'Pull'

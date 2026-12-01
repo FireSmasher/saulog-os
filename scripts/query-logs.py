@@ -12,7 +12,8 @@ automatically. Run it when a session actually needs to see what was logged, e.g.
 
 Default tables: food, workout, workout_sessions (day type, start, finish, active and paused
 seconds, exercises added that day), quarters, weight. Workout rows whose sets carry minus kg
-(assisted machines, the kg is the help) get "assisted": true.
+(assisted machines, the kg is the help) get "assisted": true. Every workout row gets "set_times"
+(ISO with offset per set, null for sets logged before 1 Dec 2026) and "rest_gaps_s" between sets.
 
 Credentials come from ~/.saulog-os-service.json, a local file OUTSIDE this repo that
 Edwin creates himself (see HANDOFF.md "Setup: Supabase"). It holds the service_role
@@ -73,6 +74,15 @@ def fetch_table(cfg, table, since, until):
         sys.exit(f"{table} query failed (network): {e.reason}")
 
 
+def _gap(a, b):
+    """Seconds between two ISO set times, None when either is missing or unreadable."""
+    from datetime import datetime
+    try:
+        return round((datetime.fromisoformat(b) - datetime.fromisoformat(a)).total_seconds())
+    except (TypeError, ValueError):
+        return None
+
+
 def main():
     args = sys.argv[1:]
     table = "both"
@@ -103,6 +113,10 @@ def main():
                 sets = r.get("sets")
                 if isinstance(sets, list) and any(isinstance(x, dict) and float(x.get("weight") or 0) < 0 for x in sets):
                     r["assisted"] = True
+                # Per-set log times (since 1 Dec 2026, each set carries "at"); older sets have none.
+                if isinstance(sets, list):
+                    r["set_times"] = [x.get("at") if isinstance(x, dict) else None for x in sets]
+                    r["rest_gaps_s"] = [_gap(a, b) for a, b in zip(r["set_times"], r["set_times"][1:])]
 
     print(json.dumps(out, indent=2))
 

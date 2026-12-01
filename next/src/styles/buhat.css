@@ -740,3 +740,15 @@
   display: flex;
   justify-content: space-between;
 }
+
+.history-sets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+.set-time {
+  font-size: 11px;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}

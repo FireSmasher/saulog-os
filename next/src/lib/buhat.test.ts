@@ -103,3 +103,17 @@ test('workout clock leaves paused time out', () => {
   assert.equal(clockActive(live, 46 * 60_000), 35 * 60_000) // paused since minute 40
   assert.equal(clockPaused(live, 46 * 60_000), 11 * 60_000)
 })
+
+test('set times: local ISO with offset, clock and rest gaps, none invented', async () => {
+  const { isoLocal, setClock, restGaps } = await import('./buhat.ts')
+  const iso = isoLocal(new Date('2026-12-01T17:02:11Z'))
+  assert.equal(iso, '2026-12-01T18:02:11+01:00') // TZ=Europe/Berlin in npm test
+  assert.equal(setClock({ weight: 40, reps: 8, at: iso }), '18:02')
+  assert.equal(setClock({ weight: 40, reps: 8 }), '')
+  const sets = [
+    { weight: 40, reps: 8, at: '2026-12-01T18:02:11+01:00' },
+    { weight: 40, reps: 8, at: '2026-12-01T18:04:26+01:00' },
+    { weight: 40, reps: 7 },
+  ]
+  assert.deepEqual(restGaps(sets), [135, null])
+})
