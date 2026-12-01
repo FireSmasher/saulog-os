@@ -10,7 +10,9 @@ import type { BuhatApi } from './components/Buhat'
 const Buhat = lazy(() => import('./components/Buhat').then((m) => ({ default: m.Buhat })))
 import { Reminder } from './components/Reminder'
 import { WidgetToken } from './components/WidgetToken'
-import { loadWorkouts, readWorkoutCache, removeLastSet, saveSet, saveSets, writeWorkoutCache } from './lib/workouts'
+import { Weight, type WeightApi } from './components/Weight'
+import { loadWeights, saveWeight } from './lib/weight-sync'
+import { loadWorkouts, readWorkoutCache, removeLastSet, saveSession, saveSet, saveSets, writeWorkoutCache } from './lib/workouts'
 
 // Dev only: http://localhost:5173/saulog-os/next/?demo shows made-up data, no sign-in.
 // import.meta.env.DEV is false in the build, so this branch and lib/demo.ts are dropped.
@@ -106,6 +108,7 @@ function useBuhatApi(session: Session | null | undefined): BuhatApi | null {
             saveSet,
             saveSets,
             removeLastSet,
+            saveSession,
             readCache: () => readWorkoutCache(userId),
             writeCache: (rows) => writeWorkoutCache(userId, rows),
             readKain: () => readCache(userId),
@@ -115,6 +118,19 @@ function useBuhatApi(session: Session | null | undefined): BuhatApi | null {
         : null,
     [userId],
   )
+}
+
+const liveWeight: WeightApi = { load: loadWeights, save: saveWeight }
+let demoWeights: { date: string; time: string; kg: number; source: string | null }[] = [
+  { date: '2026-11-20', time: '08:10', kg: 93.4, source: 'app' },
+  { date: '2026-11-26', time: '08:05', kg: 93.0, source: 'app' },
+  { date: '2026-11-30', time: '07:55', kg: 92.6, source: 'app' },
+]
+const demoWeight: WeightApi = {
+  load: async () => demoWeights,
+  save: async (w) => {
+    demoWeights = [...demoWeights.filter((x) => x.date !== w.date || x.time !== w.time), w]
+  },
 }
 
 type Toast = { text: string; action?: ToastAction }
@@ -177,6 +193,7 @@ export default function App() {
                 !DEMO &&
                 session && (
                   <>
+                  <Weight api={liveWeight} onToast={showToast} />
                   <Reminder />
                   <WidgetToken />
                   <div className="footer-line small muted">
@@ -204,7 +221,12 @@ export default function App() {
         ) : (
           buhatApi ? (
             <Suspense fallback={<Header title="Buhat" />}>
-              <Buhat key={DEMO ? 'demo' : session?.user.id} api={buhatApi} onToast={showToast} />
+              <Buhat
+                key={DEMO ? 'demo' : session?.user.id}
+                api={buhatApi}
+                onToast={showToast}
+                top={<Weight key={DEMO ? 'demo-w' : session?.user.id} api={DEMO ? demoWeight : liveWeight} onToast={showToast} />}
+              />
             </Suspense>
           ) : (
             <>
