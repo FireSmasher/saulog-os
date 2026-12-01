@@ -103,6 +103,9 @@ export const demoBuhat: BuhatApi = {
     demoRows = row ? demoRows!.map((x) => (x.id === r.id ? r : x)) : [...demoRows!, r]
     return r
   },
+  saveSession: async (s) => {
+    ;(window as unknown as { demoSessions: unknown[] }).demoSessions = [...((window as unknown as { demoSessions?: unknown[] }).demoSessions ?? []), s]
+  },
   removeLastSet: async (row) => (row.sets.length > 1 ? { ...row, sets: row.sets.slice(0, -1) } : null),
   readCache: () => null,
   writeCache: () => {},

@@ -26,6 +26,7 @@ import {
   type WSet,
 } from '../lib/buhat'
 import type { KainData } from '../lib/food'
+import type { SessionRow } from '../lib/workouts'
 import { gain as gainOf } from '../lib/rewards'
 import { rewardsOf, type ToastAction } from './Kain'
 import { BodyMap } from './BodyMap'
@@ -41,15 +42,19 @@ export type BuhatApi = {
   readKain: () => KainData | null
   writeKain: (d: KainData) => void
   loadKain?: (today: string) => Promise<KainData> // fills the Move card when Kain has not cached yet
+  saveSession?: (s: SessionRow) => Promise<void> // workout_sessions, one row per day
 }
 
-type Props = { api: BuhatApi; footer?: ReactNode; onToast: (text: string, action?: ToastAction) => void }
+type Props = { api: BuhatApi; footer?: ReactNode; top?: ReactNode; onToast: (text: string, action?: ToastAction) => void }
 
 type Rest = { endAt: number; total: number; best: { name: string; set: WSet } | null }
 const REST_KEY = 'saulog-next-rest'
 const CLOCK_KEY = 'saulog-next-clock'
 const SESSIONS_KEY = 'saulog-next-sessions' // date -> { active, paused } in ms, this phone only
-type SessionTimes = Record<string, { active: number; paused: number }>
+type SessionTimes = Record<string, { active: number; paused: number; start?: number; end?: number; split?: string }>
+// Days whose session row still has to reach Supabase (offline, or the table not made yet).
+const DIRTY_KEY = 'saulog-next-session-dirty'
+const BACKFILL_KEY = 'saulog-next-session-backfill-v1'
 function readJson<T>(k: string, fallback: T): T {
   try {
     return (JSON.parse(localStorage.getItem(k) || 'null') as T) ?? fallback
@@ -341,7 +346,7 @@ function RestTimer({ rest, upNext, onAdjust, onSkip, onLogNext }: {
   )
 }
 
-export function Buhat({ api, footer, onToast }: Props) {
+export function Buhat({ api, footer, top, onToast }: Props) {
   const [rows, setRows] = useState<WorkoutRow[] | null>(() => api.readCache())
   const [error, setError] = useState('')
   const [override, setOverride] = useState<SplitName | null>(null)
@@ -376,13 +381,70 @@ export function Buhat({ api, footer, onToast }: Props) {
     if (!n) return
     const list = added[today] ?? []
     if (list.some((x) => x.toLowerCase() === n.toLowerCase())) return setAdding(null)
-    // Keep only today's list: old days are history already.
-    const next = { [today]: [...list, n] }
+    const next = { ...added, [today]: [...list, n] }
     setAdded(next)
     writeJson(ADDED_KEY, next)
     setAdding(null)
     onToast(`${n} added to today`)
   }
+
+  // ---- Cloud copy of sessions (Edwin 1 Dec: "always add it up to the cloud") ----
+  const latest = useRef<{ clock: Clock | null; times: SessionTimes; added: Record<string, string[]>; rows: WorkoutRow[] | null; split: SplitName }>(null!)
+  function sessionRow(d: string): SessionRow {
+    const { clock: c, times: t, added: a, rows: rs, split: sp } = latest.current
+    const live = c && c.date === d ? c : null
+    const now = Date.now()
+    const daySplit = t[d]?.split ?? (d === today ? sp : rs?.find((x) => x.date === d && SPLITS.includes(x.split as SplitName))?.split ?? null)
+    const start = live?.start ?? t[d]?.start
+    const end = live ? live.end : t[d]?.end
+    const active = live ? clockActive(live, now) : t[d]?.active
+    const paused = live ? clockPaused(live, now) : t[d]?.paused
+    return {
+      date: d,
+      split: daySplit ?? null,
+      started_at: start ? new Date(start).toISOString() : null,
+      finished_at: end ? new Date(end).toISOString() : null,
+      active_seconds: active !== undefined ? Math.round(active / 1000) : null,
+      paused_seconds: paused !== undefined ? Math.round(paused / 1000) : null,
+      added_exercises: a[d] ?? [],
+    }
+  }
+  const flushing = useRef(false)
+  const flush = useCallback(async () => {
+    if (!api.saveSession || flushing.current) return
+    flushing.current = true
+    try {
+      for (const d of readJson<string[]>(DIRTY_KEY, [])) {
+        try {
+          await api.saveSession(sessionRow(d))
+          writeJson(DIRTY_KEY, readJson<string[]>(DIRTY_KEY, []).filter((x) => x !== d))
+        } catch {
+          break // offline or table missing: keep the list, try again next time
+        }
+      }
+    } finally {
+      flushing.current = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api])
+  function markDirty(dates: string[]) {
+    const cur = readJson<string[]>(DIRTY_KEY, [])
+    writeJson(DIRTY_KEY, [...new Set([...cur, ...dates])])
+    void flush()
+  }
+  // Backfill once: every day this phone kept a session or added exercises for.
+  useEffect(() => {
+    if (readJson<boolean>(BACKFILL_KEY, false)) return
+    const ds = new Set([...Object.keys(times), ...Object.keys(added), ...(clock ? [clock.date] : [])])
+    writeJson(BACKFILL_KEY, true)
+    if (ds.size) markDirty([...ds])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  // Any change to today's clock, times or added list: send today's row.
+  useEffect(() => {
+    if (clock?.date === today || times[today] || added[today]) markDirty([today])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clock?.start, clock?.pauseAt, clock?.end, times, added])
 
   useEffect(() => writeJson(CLOCK_KEY, clock), [clock])
   useEffect(() => {
@@ -403,7 +465,7 @@ export function Buhat({ api, footer, onToast }: Props) {
     if (!clock) return
     const now = Date.now()
     const done = { ...clock, end: now }
-    const t = { ...times, [today]: { active: clockActive(done, now), paused: clockPaused(done, now) } }
+    const t = { ...times, [today]: { active: clockActive(done, now), paused: clockPaused(done, now), start: done.start, end: now, split } }
     setClock(done)
     setTimes(t)
     writeJson(SESSIONS_KEY, t)
@@ -439,10 +501,10 @@ export function Buhat({ api, footer, onToast }: Props) {
 
   useEffect(() => {
     void refresh()
-    const onVisible = () => document.visibilityState === 'visible' && (void refresh(), setKain(api.readKain()))
+    const onVisible = () => document.visibilityState === 'visible' && (void refresh(), setKain(api.readKain()), void flush())
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [refresh, api])
+  }, [refresh, api, flush])
 
   useEffect(() => {
     if (rest) localStorage.setItem(REST_KEY, JSON.stringify(rest))
@@ -450,6 +512,7 @@ export function Buhat({ api, footer, onToast }: Props) {
   }, [rest])
 
   const split = override ?? (rows ? todaySplit(rows, today) : 'Full Body')
+  latest.current = { clock, times, added, rows, split }
   // Today's plan: the session's template plus anything he added for today.
   const plan = useMemo<GuideItemT[]>(() => {
     const base = GUIDE[split]
@@ -648,6 +711,8 @@ export function Buhat({ api, footer, onToast }: Props) {
           )}
         </section>
       )}
+
+      {top}
 
       {error && !rows && <section className="glass card small muted">Could not load your workouts: {error}</section>}
       {!rows && !error && <section className="glass card small muted">Loading your workouts</section>}

@@ -94,6 +94,25 @@ export async function removeLastSet(row: WorkoutRow): Promise<WorkoutRow | null>
   return { ...row, sets }
 }
 
+// One row per day in workout_sessions (supabase/workout-sessions.sql): day type, start,
+// finish, active and paused seconds, exercises added that day. Upsert on (user_id, date).
+export type SessionRow = {
+  date: string
+  split: string | null
+  started_at: string | null
+  finished_at: string | null
+  active_seconds: number | null
+  paused_seconds: number | null
+  added_exercises: string[]
+}
+export async function saveSession(s: SessionRow): Promise<void> {
+  const me = await myId()
+  const { error } = await supabase
+    .from('workout_sessions')
+    .upsert({ ...s, user_id: me, source: 'saulog-next', updated_at: new Date().toISOString() }, { onConflict: 'user_id,date' })
+  if (error) throw error
+}
+
 const cacheKey = (u: string) => `saulog-next-buhat:${u}`
 export const readWorkoutCache = (u: string): WorkoutRow[] | null => {
   try {

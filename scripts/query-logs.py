@@ -8,6 +8,11 @@ automatically. Run it when a session actually needs to see what was logged, e.g.
     python3 query-logs.py --since 2026-09-01 --until 2026-09-08 --table workout_logs
     python3 query-logs.py --today
     python3 query-logs.py --today --table quarters_logs
+    python3 query-logs.py --since 2026-12-01 --table workout_sessions
+
+Default tables: food, workout, workout_sessions (day type, start, finish, active and paused
+seconds, exercises added that day), quarters, weight. Workout rows whose sets carry minus kg
+(assisted machines, the kg is the help) get "assisted": true.
 
 Credentials come from ~/.saulog-os-service.json, a local file OUTSIDE this repo that
 Edwin creates himself (see HANDOFF.md "Setup: Supabase"). It holds the service_role
@@ -46,6 +51,8 @@ def load_config():
 # Strava rows come from an external API with no local clock time. Ordering every table by
 # `time` (the original behaviour) 400s with 42703 on the other three.
 TABLES_WITH_TIME = {"food_logs", "workout_logs", "quarters_logs"}
+# Tables made by a later SQL paste: a missing one is reported, not fatal.
+OPTIONAL = {"workout_sessions"}
 
 
 def fetch_table(cfg, table, since, until):
@@ -59,6 +66,8 @@ def fetch_table(cfg, table, since, until):
         with urllib.request.urlopen(req, timeout=10) as resp:
             return json.loads(resp.read())
     except urllib.error.HTTPError as e:
+        if table in OPTIONAL and e.code == 404:
+            return {"missing": f"{table} not created yet: run supabase/sessions-and-weight-2026-12-01.sql"}
         sys.exit(f"{table} query failed: {e.code} {e.read().decode(errors='replace')}")
     except urllib.error.URLError as e:
         sys.exit(f"{table} query failed (network): {e.reason}")
@@ -84,11 +93,16 @@ def main():
         until = date.today().isoformat()
 
     cfg = load_config()
-    tables = ["food_logs", "workout_logs", "quarters_logs", "weight_logs"] if table == "both" else [table]
+    tables = ["food_logs", "workout_logs", "workout_sessions", "quarters_logs", "weight_logs"] if table == "both" else [table]
 
     out = {}
     for t in tables:
         out[t] = fetch_table(cfg, t, since, until)
+        if t == "workout_logs" and isinstance(out[t], list):
+            for r in out[t]:
+                sets = r.get("sets")
+                if isinstance(sets, list) and any(isinstance(x, dict) and float(x.get("weight") or 0) < 0 for x in sets):
+                    r["assisted"] = True
 
     print(json.dumps(out, indent=2))
 
