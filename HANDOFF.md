@@ -827,3 +827,10 @@ New app source in `next/` (Vite + React + TypeScript), built and served at the /
 - `next/src/lib/dates.ts` fullDate: "Tuesday, 1 December 2026" (en-GB, Berlin). Used in Past workouts and the Weight card. Storage stays YYYY-MM-DD.
 - Set time: 10 px, muted (--ink2), centred under its set, 24 h HH:MM. Weight list: time under the date, same style.
 - Checks: npm test 74 pass, build pass, headless 390 px screenshots of Past workouts and Weight looked at.
+
+## UPDATE 2026-12-01 evening 3 (Sevro): fast logging, option A built
+- Edwin picked "A: big Log set button" and "Yes, while a workout is on" (pictures: design/2026-12-01-fast-log/option-a-big-log-button.png, B and C kept beside it).
+- Buhat: the teal next-set card and the separate rest screen are replaced by one white card: exercise, last time, kg and reps steppers (56 px buttons; tap the number to type), and a 72 px dark "Log set" button prefilled with the set. Logging starts the rest timer inside the button (teal fill shrinking, "Rest 2:15"); the button stays live, so the next set is still 1 tap. Skip rest, Normal kg / Assisted (minus kg), Type sets by hand sit under it. Assisted steps are 2.5 kg of help; "+" = less help. Workout clock and Weight card moved below the card so the button sits in thumb reach.
+- App opens on Buhat only while a workout is running (today's clock started, not finished: next/src/lib/workout-running.ts); Kain otherwise. ?tab=buhat still works.
+- Measured headless (390 px, touch): same as last time = 1 tap; a change = 2 taps (+ then Log set), also during rest. Before: 2 and 4 (5 with the rest card up). Every set still carries its ISO time and goes to Supabase; minus kg works; every control in the card has a VoiceOver label and is at least 44 px.
+- Checks: npm test 75 pass (new: workoutRunning), build pass, screenshots of ready and resting states looked at.

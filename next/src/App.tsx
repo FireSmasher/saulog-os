@@ -10,6 +10,7 @@ import type { BuhatApi } from './components/Buhat'
 const Buhat = lazy(() => import('./components/Buhat').then((m) => ({ default: m.Buhat })))
 import { Reminder } from './components/Reminder'
 import { WidgetToken } from './components/WidgetToken'
+import { workoutRunning } from './lib/workout-running'
 import { Weight, type WeightApi } from './components/Weight'
 import { loadWeights, saveWeight } from './lib/weight-sync'
 import { loadWorkouts, readWorkoutCache, removeLastSet, saveSession, saveSet, saveSets, writeWorkoutCache } from './lib/workouts'
@@ -136,7 +137,8 @@ const demoWeight: WeightApi = {
 type Toast = { text: string; action?: ToastAction }
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('kain')
+  // Opens straight on Buhat while a workout is running (Edwin, 1 Dec 2026), Kain otherwise.
+  const [tab, setTab] = useState<Tab>(() => (workoutRunning() ? 'buhat' : 'kain'))
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const [demoApi, setDemoApi] = useState<KainApi | null>(null)
   const [demoBuhat, setDemoBuhat] = useState<BuhatApi | null>(null)
