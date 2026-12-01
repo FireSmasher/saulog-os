@@ -773,3 +773,183 @@
 .weight-list li {
   align-items: center;
 }
+
+/* Option A, picked 1 Dec 2026: one big Log set button, steppers in thumb reach */
+.log-card {
+  background: var(--surface, #fff);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 40, 60, 0.06);
+}
+
+.log-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.log-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.log-dots i {
+  width: 24px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+}
+
+.log-dots i.on {
+  background: var(--accent);
+}
+
+.log-name {
+  margin: 0;
+  font: 600 22px/1.2 var(--font);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.log-step {
+  display: grid;
+  grid-template-columns: 56px 1fr 56px;
+  align-items: center;
+  gap: 8px;
+}
+
+.log-step > button {
+  height: 56px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.12s cubic-bezier(0.05, 0.7, 0.1, 1);
+}
+
+.log-step > button:active {
+  transform: scale(0.96);
+  background: var(--accent-soft, #eef6f8);
+}
+
+.log-step > button svg {
+  width: 20px;
+  height: 20px;
+}
+
+.log-val {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.log-val .num-field {
+  width: 4.6ch;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  text-align: right;
+  font: 650 34px/1 var(--font);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  padding: 0;
+}
+
+.log-val .num-field:focus {
+  outline: 2px solid var(--accent);
+  border-radius: 10px;
+}
+
+.log-val small {
+  font: 500 14px var(--font);
+  color: var(--ink2);
+}
+
+.log-big {
+  position: relative;
+  overflow: hidden;
+  min-height: 72px;
+  width: 100%;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  transition: transform 0.12s cubic-bezier(0.05, 0.7, 0.1, 1);
+}
+
+.log-big:active {
+  transform: scale(0.97);
+}
+
+.log-big:disabled {
+  opacity: 0.7;
+}
+
+.log-big-text {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 650 19px/1 var(--font);
+}
+
+.log-big-text svg {
+  width: 22px;
+  height: 22px;
+}
+
+.log-big-text small {
+  font: 500 14px var(--font);
+  opacity: 0.75;
+}
+
+.log-rest-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  transform-origin: left center;
+  opacity: 0.55;
+  transition: transform 0.25s linear;
+}
+
+.log-rest-time {
+  position: relative;
+  font: 600 13px var(--font);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+
+.log-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+}
+
+.log-links .link-btn {
+  min-height: 44px;
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .log-big,
+  .log-step > button,
+  .log-rest-fill {
+    transition: none;
+  }
+}

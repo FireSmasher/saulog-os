@@ -127,30 +127,6 @@ function NumField({ label, value, decimal, onChange }: { label: string; value: n
   )
 }
 
-function Stepper({ label, unit, value, decimal, onStep, onSet }: {
-  label: string
-  unit: string
-  value: number
-  decimal: boolean
-  onStep: (dir: -1 | 1) => void
-  onSet: (n: number) => void
-}) {
-  return (
-    <div className="set-stepper">
-      <button aria-label={`Less ${label}`} onClick={() => onStep(-1)}>
-        <MinusIcon />
-      </button>
-      <label className="num-wrap">
-        <NumField label={label} value={value} decimal={decimal} onChange={onSet} />
-        <small>{unit}</small>
-      </label>
-      <button aria-label={`More ${label}`} onClick={() => onStep(1)}>
-        <PlusIcon />
-      </button>
-    </div>
-  )
-}
-
 type Draft = { w: string; r: string; at?: string }
 const draftOf = (sets: WSet[]): Draft[] => sets.map((x) => ({ w: String(x.weight), r: String(x.reps), at: x.at }))
 
@@ -274,83 +250,41 @@ function ManualPanel({ rows, names, start, today, onClose, onSave }: {
   )
 }
 
-function RestTimer({ rest, upNext, onAdjust, onSkip, onLogNext }: {
-  rest: Rest
-  upNext: { label: string; set: WSet } | null
-  onAdjust: (s: number) => void
-  onSkip: () => void
-  onLogNext: () => void
-}) {
+// Option A (Edwin picked 1 Dec 2026): one big button, prefilled with the set to log. While
+// resting, the countdown runs inside it; tapping it still logs the next set at once.
+function LogButton({ set, rest, saving, onLog }: { set: WSet; rest: Rest | null; saving: boolean; onLog: () => void }) {
   const [now, setNow] = useState(Date.now())
   const buzzed = useRef(false)
   useEffect(() => {
+    if (!rest) return
+    buzzed.current = false
     const t = window.setInterval(() => setNow(Date.now()), 250)
     return () => window.clearInterval(t)
-  }, [])
-  const left = Math.max(0, (rest.endAt - now) / 1000)
+  }, [rest])
+  const left = rest ? Math.max(0, (rest.endAt - now) / 1000) : 0
   useEffect(() => {
-    if (left <= 0 && !buzzed.current) {
+    if (rest && left <= 0 && !buzzed.current) {
       buzzed.current = true
       navigator.vibrate?.([200, 100, 200])
     }
-  }, [left])
-  const r = 92
-  const c = 2 * Math.PI * r
-  const frac = rest.total > 0 ? left / rest.total : 0
+  }, [rest, left])
+  const frac = rest && rest.total > 0 ? left / rest.total : 0
+  const what = `${fmtKg(set.weight)} × ${set.reps}${set.weight < 0 ? ' assisted' : ''}`
   return (
-    <>
-      {rest.best && (
-        <div className="best-banner">
-          <span className="best-icon">
-            <MedalIcon />
-          </span>
-          <span className="best-text">
-            <small>New best</small>
-            <strong>
-              {rest.best.name} {fmtKg(rest.best.set.weight)} × {rest.best.set.reps}
-            </strong>
-          </span>
-          <span className="best-xp">+25 XP</span>
-        </div>
-      )}
-      <section className="glass rest-card" aria-label="Rest timer">
-        <span className="rest-label">{left > 0 ? 'Rest' : 'Rest done. Go'}</span>
-        <div className="rest-ring">
-          <svg viewBox="0 0 200 200">
-            <circle className="rest-track" cx="100" cy="100" r={r} />
-            <circle className="rest-arc" cx="100" cy="100" r={r} strokeDasharray={`${frac * c} ${c}`} />
-          </svg>
-          <span className="rest-time">
-            <strong>{mmss(Math.ceil(left))}</strong>
-            <small>of {mmss(rest.total)}</small>
-          </span>
-        </div>
-        <div className="rest-actions">
-          <button className="way" onClick={() => onAdjust(-15)}>
-            −15 s
-          </button>
-          <button className="way" onClick={() => onAdjust(15)}>
-            +15 s
-          </button>
-          <button className="way" onClick={onSkip}>
-            Skip
-          </button>
-        </div>
-      </section>
-      {upNext && (
-        <section className="glass upnext">
-          <div>
-            <span className="small muted">Up next · {upNext.label}</span>
-            <strong className="upnext-set">
-              {fmtKg(upNext.set.weight)} × {upNext.set.reps}
-            </strong>
-          </div>
-          <button className="check-btn accent" aria-label="Log this set" onClick={onLogNext}>
-            <CheckIcon />
-          </button>
-        </section>
-      )}
-    </>
+    <button
+      className={rest ? 'log-big resting' : 'log-big'}
+      disabled={saving}
+      onClick={onLog}
+      aria-label={`Log set, ${what}${rest ? `, rest ${left > 0 ? mmss(Math.ceil(left)) + ' left' : 'done'}` : ''}`}
+    >
+      {rest && <span className="log-rest-fill" style={{ transform: `scaleX(${frac})` }} aria-hidden="true" />}
+      <span className="log-big-text">
+        <CheckIcon />
+        <strong>Log set</strong>
+        <small>{fmtKg(set.weight).replace(' kg', ' kg')} × {set.reps}</small>
+      </span>
+      {rest && <span className="log-rest-time">{left > 0 ? `Rest ${mmss(Math.ceil(left))}` : 'Rest done'}</span>}
+    </button>
   )
 }
 
@@ -360,7 +294,7 @@ export function Buhat({ api, footer, top, onToast }: Props) {
   const [override, setOverride] = useState<SplitName | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   const [edit, setEdit] = useState<WSet | null>(null)
-  const [editing, setEditing] = useState(false)
+  const [, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [manual, setManual] = useState<{ name: string; date: string } | null>(null)
   const [rest, setRest] = useState<Rest | null>(() => {
@@ -552,7 +486,8 @@ export function Buhat({ api, footer, top, onToast }: Props) {
   function change(field: 'weight' | 'reps', dir: -1 | 1) {
     if (!shown) return
     const a = Math.abs(shown.weight)
-    const step = field === 'weight' ? (a >= 40 ? 2.5 : a < 10 ? 0.5 : 1) : 1
+    // Assisted machines move in 2.5 kg of help (as drawn in option A).
+    const step = field === 'weight' ? (curAssisted ? 2.5 : a >= 40 ? 2.5 : a < 10 ? 0.5 : 1) : 1
     const min = field === 'weight' ? (curAssisted ? -500 : 0) : 1
     const v = Math.max(min, Math.round((shown[field] + dir * step) * 10) / 10)
     setEdit({ ...shown, [field]: field === 'weight' && curAssisted ? Math.min(0, v) : v })
@@ -656,7 +591,6 @@ export function Buhat({ api, footer, top, onToast }: Props) {
     }
   }
 
-  const upNext = cur && cur.next ? { label: `set ${cur.done.length + 1} of ${cur.target.sets}`, set: shown ?? cur.next } : null
 
   return (
     <>
@@ -692,6 +626,118 @@ export function Buhat({ api, footer, top, onToast }: Props) {
         ))}
       </div>
 
+      {error && !rows && <section className="glass card small muted">Could not load your workouts: {error}</section>}
+      {!rows && !error && <section className="glass card small muted">Loading your workouts</section>}
+
+      {kain && (
+        <Move
+          activity={kain.activity ?? []}
+          steps={kain.steps ?? {}}
+          today={today}
+          onToast={onToast}
+          onChange={(activity) => {
+            const next = { ...kain, activity }
+            setKain(next)
+            api.writeKain(next)
+          }}
+        />
+      )}
+
+      {rows && rest?.best && (
+        <div className="best-banner">
+          <span className="best-icon">
+            <MedalIcon />
+          </span>
+          <span className="best-text">
+            <small>New best</small>
+            <strong>
+              {rest.best.name} {fmtKg(rest.best.set.weight)} × {rest.best.set.reps}
+            </strong>
+          </span>
+          <span className="best-xp">+25 XP</span>
+        </div>
+      )}
+      {rows && cur && shown ? (
+        <section className="log-card" aria-label="Log a set">
+          <div className="log-top">
+            <span className="small muted">
+              Set {cur.done.length + 1} of {cur.target.sets} · {split} · {curIndex + 1} of {states.length}
+            </span>
+            <span className="log-dots" aria-hidden="true">
+              {Array.from({ length: cur.target.sets }, (_, i) => (
+                <i key={i} className={i < cur.done.length + 1 ? 'on' : ''} />
+              ))}
+            </span>
+          </div>
+          <h2 className="log-name">{cur.item.ex}</h2>
+          <span className="small muted log-last">
+            {cur.last.length ? `Last time ${setsLabel(cur.last)}` : cur.item.cue || cur.nudge}
+            {cur.target.perSide ? ' · each side' : ''}
+          </span>
+          <div className="log-step">
+            <button aria-label={shown.weight < 0 ? 'More help' : 'Less weight'} onClick={() => change('weight', -1)}>
+              <MinusIcon />
+            </button>
+            <label className="log-val">
+              <NumField label={shown.weight < 0 ? 'Kilos of help' : 'Weight in kilos'} value={shown.weight} decimal onChange={(n) => setTo('weight', n)} />
+              <small>{shown.weight < 0 ? 'kg help' : 'kg'}</small>
+            </label>
+            <button aria-label={shown.weight < 0 ? 'Less help' : 'More weight'} onClick={() => change('weight', 1)}>
+              <PlusIcon />
+            </button>
+          </div>
+          <div className="log-step">
+            <button aria-label="One rep less" onClick={() => change('reps', -1)}>
+              <MinusIcon />
+            </button>
+            <label className="log-val">
+              <NumField label="Reps" value={shown.reps} decimal={false} onChange={(n) => setTo('reps', n)} />
+              <small>reps</small>
+            </label>
+            <button aria-label="One rep more" onClick={() => change('reps', 1)}>
+              <PlusIcon />
+            </button>
+          </div>
+          <LogButton
+            set={shown}
+            rest={rest}
+            saving={saving}
+            onLog={() => {
+              setRest(null)
+              void logSet()
+            }}
+          />
+          <div className="log-links">
+            {rest && (
+              <button className="link-btn" onClick={() => setRest(null)}>
+                Skip rest
+              </button>
+            )}
+            <button className="link-btn" onClick={() => setTo('weight', -shown.weight || -20)}>
+              {shown.weight < 0 ? 'Normal kg' : 'Assisted (minus kg)'}
+            </button>
+            <button className="link-btn" onClick={() => setManual({ name: cur.row?.exercise ?? cur.item.ex, date: today })}>
+              Type sets by hand
+            </button>
+          </div>
+        </section>
+      ) : rows && allDone ? (
+        <section className="next-set done" aria-label="Session done">
+          <div className="next-set-top">
+            <span>Done for today</span>
+            <span>{setsToday} sets</span>
+          </div>
+          <span className="next-set-name">{split} is in the book</span>
+          <span className="next-set-last">Next time: {nextSplit}</span>
+        </section>
+      ) : null}
+
+      {rows && manual && (
+        <div ref={manualRef}>
+          <ManualPanel rows={rows} names={names} start={manual} today={today} onClose={() => setManual(null)} onSave={saveManual} />
+        </div>
+      )}
+
       {clock && (
         <section className="glass workout-clock" aria-label="Workout clock">
           <span className="clock-text">
@@ -719,94 +765,6 @@ export function Buhat({ api, footer, top, onToast }: Props) {
             </span>
           )}
         </section>
-      )}
-
-      {top}
-
-      {error && !rows && <section className="glass card small muted">Could not load your workouts: {error}</section>}
-      {!rows && !error && <section className="glass card small muted">Loading your workouts</section>}
-
-      {kain && (
-        <Move
-          activity={kain.activity ?? []}
-          steps={kain.steps ?? {}}
-          today={today}
-          onToast={onToast}
-          onChange={(activity) => {
-            const next = { ...kain, activity }
-            setKain(next)
-            api.writeKain(next)
-          }}
-        />
-      )}
-
-      {rows && rest ? (
-        <RestTimer
-          rest={rest}
-          upNext={upNext}
-          onAdjust={(s) => setRest((x) => x && { ...x, endAt: x.endAt + s * 1000, total: Math.max(15, x.total + s) })}
-          onSkip={() => setRest(null)}
-          onLogNext={() => {
-            setRest(null)
-            void logSet()
-          }}
-        />
-      ) : rows && cur && shown ? (
-        <section className="next-set" aria-label="Next set">
-          <div className="next-set-top">
-            <span>
-              Next set · {cur.done.length + 1} of {cur.target.sets}
-            </span>
-            <span>
-              {split} · {curIndex + 1} of {states.length}
-            </span>
-          </div>
-          <div className="next-set-main">
-            <div className="next-set-text">
-              <span className="next-set-name">{cur.item.ex}</span>
-              <button className="next-set-big" onClick={() => setEditing((e) => !e)} aria-label="Change weight or reps">
-                {fmtKg(shown.weight).replace(' kg', '')}
-                <small> kg</small> × {shown.reps}
-                {shown.weight < 0 && <small className="assist-tag"> assisted</small>}
-              </button>
-              <span className="next-set-last">
-                {cur.last.length ? `Last time ${setsLabel(cur.last)}` : cur.item.cue || cur.nudge}
-                {cur.target.perSide ? ' · each side' : ''}
-              </span>
-            </div>
-            <button className="check-btn" aria-label="Log this set" disabled={saving} onClick={() => void logSet()}>
-              <CheckIcon />
-            </button>
-          </div>
-          {editing && (
-            <div className="next-set-edit">
-              <Stepper label="weight" unit="kg" decimal value={shown.weight} onStep={(d) => change('weight', d)} onSet={(n) => setTo('weight', n)} />
-              <Stepper label="reps" unit="reps" decimal={false} value={shown.reps} onStep={(d) => change('reps', d)} onSet={(n) => setTo('reps', n)} />
-              <button className="way assist-flip" onClick={() => setTo('weight', -shown.weight || -20)}>
-                {shown.weight < 0 ? 'Assisted: minus kg is the help. Tap for normal kg' : 'Assisted machine? Tap for minus kg'}
-              </button>
-            </div>
-          )}
-          <button className="link-btn manual-inline-open" onClick={() => setManual({ name: cur.row?.exercise ?? cur.item.ex, date: today })}>
-            Type several sets by hand
-          </button>
-          {!editing && cur.nudge && cur.last.length > 0 && <span className="next-set-nudge">{cur.nudge}</span>}
-        </section>
-      ) : rows && allDone ? (
-        <section className="next-set done" aria-label="Session done">
-          <div className="next-set-top">
-            <span>Done for today</span>
-            <span>{setsToday} sets</span>
-          </div>
-          <span className="next-set-name">{split} is in the book</span>
-          <span className="next-set-last">Next time: {nextSplit}</span>
-        </section>
-      ) : null}
-
-      {rows && manual && (
-        <div ref={manualRef}>
-          <ManualPanel rows={rows} names={names} start={manual} today={today} onClose={() => setManual(null)} onSave={saveManual} />
-        </div>
       )}
 
       {rows && lastToday && !rest && (
@@ -905,6 +863,7 @@ export function Buhat({ api, footer, top, onToast }: Props) {
           </div>
         </section>
       )}
+      {top}
       {rows && !manual && (
         <button
           className="way manual-open"
