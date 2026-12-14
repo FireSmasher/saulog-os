@@ -69,6 +69,7 @@ export const demoApi: KainApi = {
 // Buhat demo: Full Body two days ago, Upper yesterday, so today is Lower with history.
 import type { BuhatApi } from '../components/Buhat'
 import type { WorkoutRow } from './buhat'
+import { createSetQueue, toRow as toSetRow, type RawRow } from './set-queue'
 
 let w = 0
 const wrow = (date: string, split: string, exercise: string, sets: [number, number][]): WorkoutRow => ({
@@ -86,29 +87,30 @@ function buhatRows(): WorkoutRow[] {
     wrow(t, 'Lower', 'Leg Press', [[95, 10]]),
   ]
 }
-let demoRows: WorkoutRow[] | null = null
+let demoRows: RawRow[] | null = null
+const demoStore = new Map<string, string>()
 export const demoBuhat: BuhatApi = {
-  load: async () => (demoRows ??= buhatRows()),
-  saveSet: async (row, split, exercise, set, date) => {
-    const r = row ? { ...row, sets: [...row.sets, set] } : { ...wrow(date, split, exercise, []), sets: [set] }
-    demoRows = row ? demoRows!.map((x) => (x.id === r.id ? r : x)) : [...demoRows!, r]
-    return r
-  },
-  saveSets: async (row, split, exercise, sets, date) => {
-    if (row && !sets.length) {
-      demoRows = demoRows!.filter((x) => x.id !== row.id)
-      return null
-    }
-    const r = row ? { ...row, sets } : { ...wrow(date, split, exercise, []), sets }
-    demoRows = row ? demoRows!.map((x) => (x.id === r.id ? r : x)) : [...demoRows!, r]
-    return r
-  },
+  uid: 'demo',
+  sets: createSetQueue(
+    'demo',
+    {
+      load: async () => (demoRows ??= buhatRows()).flatMap((r) => toSetRow(r) ?? []),
+      day: async (date) => demoRows!.filter((r) => r.date === date),
+      insert: async (r) => void demoRows!.push(r),
+      update: async (id, sets) => {
+        demoRows = demoRows!.map((r) => (r.id === id ? { ...r, sets } : r))
+        return 1
+      },
+      remove: async (id) => {
+        demoRows = demoRows!.filter((r) => r.id !== id)
+        return 1
+      },
+    },
+    { getItem: (k) => demoStore.get(k) ?? null, setItem: (k, v) => void demoStore.set(k, v) },
+  ),
   saveSession: async (s) => {
     ;(window as unknown as { demoSessions: unknown[] }).demoSessions = [...((window as unknown as { demoSessions?: unknown[] }).demoSessions ?? []), s]
   },
-  removeLastSet: async (row) => (row.sets.length > 1 ? { ...row, sets: row.sets.slice(0, -1) } : null),
-  readCache: () => null,
-  writeCache: () => {},
   readKain: () => null,
   writeKain: () => {},
 }

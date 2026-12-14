@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Move } from './Move'
 import '../styles/buhat.css'
-import { localDate } from '../lib/day'
+import { localDate, localTime } from '../lib/day'
 import { fullDate } from '../lib/dates'
 import {
   clockActive,
@@ -29,19 +29,18 @@ import {
   type WSet,
 } from '../lib/buhat'
 import type { KainData } from '../lib/food'
-import type { SessionRow } from '../lib/workouts'
+import { openCard, type CardSet, type Draft, type SetQueue } from '../lib/set-queue'
+import { stepWeight } from '../lib/step-weight'
+import { userKey } from '../lib/user-store'
+import { closeClock, createSessionQueue, finishClock, resumeClock, sessionFields, workoutDay, type SessionRow, type SessionTimes } from '../lib/session-sync'
 import { gain as gainOf } from '../lib/rewards'
 import { rewardsOf, type ToastAction } from './Kain'
 import { BodyMap } from './BodyMap'
 import { CheckIcon, FlameIcon, MedalIcon, MinusIcon, PlusIcon } from './Icons'
 
 export type BuhatApi = {
-  load: () => Promise<WorkoutRow[]>
-  saveSet: (row: WorkoutRow | null, split: string, exercise: string, set: WSet, date: string) => Promise<WorkoutRow>
-  saveSets: (row: WorkoutRow | null, split: string, exercise: string, sets: WSet[], date: string) => Promise<WorkoutRow | null>
-  removeLastSet: (row: WorkoutRow) => Promise<WorkoutRow | null>
-  readCache: () => WorkoutRow[] | null
-  writeCache: (rows: WorkoutRow[]) => void
+  uid: string // the account, part of every key on the phone
+  sets: SetQueue // the rows on screen, and every change to a set
   readKain: () => KainData | null
   writeKain: (d: KainData) => void
   loadKain?: (today: string) => Promise<KainData> // fills the Move card when Kain has not cached yet
@@ -51,13 +50,6 @@ export type BuhatApi = {
 type Props = { api: BuhatApi; footer?: ReactNode; top?: ReactNode; onToast: (text: string, action?: ToastAction) => void }
 
 type Rest = { endAt: number; total: number; best: { name: string; set: WSet } | null }
-const REST_KEY = 'saulog-next-rest'
-const CLOCK_KEY = 'saulog-next-clock'
-const SESSIONS_KEY = 'saulog-next-sessions' // date -> { active, paused } in ms, this phone only
-type SessionTimes = Record<string, { active: number; paused: number; start?: number; end?: number; split?: string }>
-// Days whose session row still has to reach Supabase (offline, or the table not made yet).
-const DIRTY_KEY = 'saulog-next-session-dirty'
-const BACKFILL_KEY = 'saulog-next-session-backfill-v1'
 function readJson<T>(k: string, fallback: T): T {
   try {
     return (JSON.parse(localStorage.getItem(k) || 'null') as T) ?? fallback
@@ -73,7 +65,6 @@ function writeJson(k: string, v: unknown) {
     // storage full or blocked: fine
   }
 }
-const ADDED_KEY = 'saulog-next-added' // date -> exercise names he added to that day, this phone only
 type GuideItemT = (typeof GUIDE)[SplitName][number]
 const minutes = (ms: number) => `${Math.round(ms / 60_000)} min`
 
@@ -127,59 +118,53 @@ function NumField({ label, value, decimal, onChange }: { label: string; value: n
   )
 }
 
-type Draft = { w: string; r: string; at?: string }
-const draftOf = (sets: WSet[]): Draft[] => sets.map((x) => ({ w: String(x.weight), r: String(x.reps), at: x.at }))
-
 // Log by hand: any exercise, any day, any number of sets. An exercise already logged
-// that day opens with its sets so a wrong one can be fixed.
-function ManualPanel({ rows, names, start, today, onClose, onSave }: {
+// that day opens with its sets so a wrong one can be fixed. Save sends only what changed on
+// the card, so a set logged while it is open stays.
+function ManualPanel({ rows, names, start, onClose, onSave }: {
   rows: WorkoutRow[]
   names: string[]
   start: { name: string; date: string }
-  today: string
   onClose: () => void
-  onSave: (row: WorkoutRow | null, exercise: string, sets: WSet[], date: string) => Promise<boolean>
+  onSave: (row: WorkoutRow | null, opened: WSet[], exercise: string, sets: CardSet[], date: string) => Promise<void>
 }) {
   const [name, setName] = useState(start.name)
   const [date, setDate] = useState(start.date)
-  const [sets, setSets] = useState<Draft[]>([{ w: '', r: '' }])
-  const [assisted, setAssisted] = useState(isAssisted(start.name))
-  const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    setName(start.name)
-    setDate(start.date)
-    setAssisted(isAssisted(start.name))
-  }, [start])
   const existing = useMemo(
     () => (name.trim() ? rows.filter((r) => r.date === date && sameExercise({ ex: name, sets: '', cue: '' }, r.exercise)).at(-1) ?? null : null),
     [rows, name, date],
   )
-  const loaded = useRef<string | null>(null)
+  const [first] = useState(() => openCard(existing, start.name))
+  const [sets, setSets] = useState(first.sets)
+  const [assisted, setAssisted] = useState(first.assisted)
+  const [busy, setBusy] = useState(false)
+  // What the card opened with. Filled once per exercise and day: sets logged later, or a row
+  // that appears while he types, never replace what is on the card.
+  const place = `${date}|${name.trim().toLowerCase()}`
+  const opened = useRef({ place, row: existing })
   useEffect(() => {
-    if (existing && loaded.current !== existing.id) {
-      loaded.current = existing.id
-      const help = existing.sets.some((x) => x.weight < 0)
-      setAssisted(help)
-      setSets(draftOf(help ? existing.sets.map((x) => ({ ...x, weight: Math.abs(x.weight) })) : existing.sets))
-    } else if (!existing && loaded.current) {
-      loaded.current = null
-      setSets([{ w: '', r: '' }])
-    }
-  }, [existing])
+    if (opened.current.place === place) return
+    const before = opened.current.row
+    opened.current = { place, row: existing }
+    if (!existing && !before) return // still typing a new name: keep his numbers
+    const card = openCard(existing, name)
+    setSets(card.sets)
+    setAssisted(card.assisted)
+  }, [existing, place])
 
   const parsed = sets.map((d) => {
     const w = parseKg(d.w)
-    return { weight: w === null ? null : assisted ? -Math.abs(w) : w, reps: parseNum(d.r), at: d.at }
+    return { weight: w === null ? null : assisted ? -Math.abs(w) : w, reps: parseNum(d.r), at: d.at, from: d.from }
   })
   const filled = parsed.filter((p) => p.weight !== null || p.reps !== null)
   const bad = filled.some((p) => p.weight === null || p.reps === null || !Number.isInteger(p.reps) || p.reps < 1)
-  // A set keeps the time it was first logged; a new one gets the time of this Save.
-  const clean = (): WSet[] => {
+  // A set keeps the time it was first logged, or none; a new one gets the time of this Save.
+  const clean = (): CardSet[] => {
     const now = isoLocal()
-    return filled.filter(() => !bad).map((p) => ({ weight: p.weight!, reps: p.reps!, at: p.at ?? now }))
+    return filled.filter(() => !bad).map((p) => ({ weight: p.weight!, reps: p.reps!, at: p.from === undefined ? now : p.at, from: p.from }))
   }
   const cleanCount = bad ? 0 : filled.length
-  const canSave = !busy && name.trim() !== '' && !bad && (cleanCount > 0 || existing !== null)
+  const canSave = !busy && name.trim() !== '' && !bad && (cleanCount > 0 || opened.current.row !== null)
 
   function put(i: number, field: keyof Draft, v: string) {
     setSets((xs) => xs.map((x, j) => (j === i ? { ...x, [field]: v } : x)))
@@ -188,9 +173,9 @@ function ManualPanel({ rows, names, start, today, onClose, onSave }: {
   async function save() {
     if (!canSave) return
     setBusy(true)
-    const ok = await onSave(existing, existing?.exercise ?? name.trim(), clean(), date)
+    await onSave(existing, opened.current.row?.sets ?? [], existing?.exercise ?? name.trim(), clean(), date)
     setBusy(false)
-    if (ok) onClose()
+    onClose()
   }
 
   return (
@@ -207,13 +192,13 @@ function ManualPanel({ rows, names, start, today, onClose, onSave }: {
         </label>
         <label className="field manual-full">
           Day
-          <input type="date" value={date} max={today} onChange={(e) => e.target.value && setDate(e.target.value)} />
+          <input type="date" value={date} max={localDate()} onChange={(e) => e.target.value && setDate(e.target.value)} />
         </label>
         <label className="manual-full assist-toggle">
           <input type="checkbox" checked={assisted} onChange={(e) => setAssisted(e.target.checked)} />
           Assisted machine: kg is the help, saved as minus kg
         </label>
-        {existing && <span className="small muted manual-full">Already logged that day: {setsLabel(existing.sets)}. Saving replaces it.</span>}
+        {existing && <span className="small muted manual-full">Already logged that day: {setsLabel(existing.sets)}. Saving changes only what you change here.</span>}
         <div className="manual-sets manual-full">
           {sets.map((d, i) => (
             <div className="manual-set" key={i}>
@@ -241,7 +226,7 @@ function ManualPanel({ rows, names, start, today, onClose, onSave }: {
         </div>
         {bad && <span className="small muted manual-full">Each set needs kg and whole reps.</span>}
         <button className="btn sheet-btn" disabled={!canSave} onClick={() => void save()}>
-          {busy ? 'Saving' : existing && !cleanCount ? 'Remove this exercise' : 'Save'}
+          {busy ? 'Saving' : opened.current.row && !cleanCount ? 'Remove this exercise' : 'Save'}
         </button>
         <button className="link-btn" onClick={onClose}>
           Cancel
@@ -289,14 +274,24 @@ function LogButton({ set, rest, saving, onLog }: { set: WSet; rest: Rest | null;
 }
 
 export function Buhat({ api, footer, top, onToast }: Props) {
-  const [rows, setRows] = useState<WorkoutRow[] | null>(() => api.readCache())
+  const REST_KEY = userKey('rest', api.uid)
+  const CLOCK_KEY = userKey('clock', api.uid)
+  const SESSIONS_KEY = userKey('sessions', api.uid) // date -> { active, paused } in ms, this phone only
+  // Days whose session row still has to reach Supabase (offline, or the table not made yet).
+  const DIRTY_KEY = userKey('session-dirty', api.uid)
+  const BACKFILL_KEY = userKey('session-backfill-v1', api.uid)
+  const ADDED_KEY = userKey('added', api.uid) // date -> exercise names he added to that day, this phone only
+  const rows = useSyncExternalStore(api.sets.subscribe, api.sets.rows)
   const [error, setError] = useState('')
   const [override, setOverride] = useState<SplitName | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   const [edit, setEdit] = useState<WSet | null>(null)
   const [, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [manual, setManual] = useState<{ name: string; date: string } | null>(null)
+  const [waiting, setWaiting] = useState(() => api.sets.waiting())
+  // n: a new number on every opening, so the card always starts fresh.
+  const [manual, setCard] = useState<{ name: string; date: string; n: number } | null>(null)
+  const setManual = (m: { name: string; date: string } | null) => setCard((was) => m && { ...m, n: (was?.n ?? 0) + 1 })
   const [rest, setRest] = useState<Rest | null>(() => {
     try {
       const r = JSON.parse(localStorage.getItem(REST_KEY) || 'null') as Rest | null
@@ -306,11 +301,11 @@ export function Buhat({ api, footer, top, onToast }: Props) {
     }
   })
   const [kain, setKain] = useState<KainData | null>(() => api.readKain())
-  const today = localDate()
-  const [clock, setClock] = useState<Clock | null>(() => {
-    const c = readJson<Clock | null>(CLOCK_KEY, null)
-    return c && c.date === localDate() ? c : null
-  })
+  const [kept, setClock] = useState<Clock | null>(() => readJson<Clock | null>(CLOCK_KEY, null))
+  // Over midnight a running workout keeps its own day, so its sets and plan stay together.
+  const today = workoutDay(kept)
+  const clock = kept?.date === today ? kept : null
+  const timeNow = () => (today === localDate() ? localTime() : '23:59') // after midnight: last of that day
   const [times, setTimes] = useState<SessionTimes>(() => readJson<SessionTimes>(SESSIONS_KEY, {}))
   const [tick, setTick] = useState(Date.now())
   const [openDay, setOpenDay] = useState<string | null>(null)
@@ -332,63 +327,45 @@ export function Buhat({ api, footer, top, onToast }: Props) {
 
   // ---- Cloud copy of sessions (Edwin 1 Dec: "always add it up to the cloud") ----
   const latest = useRef<{ clock: Clock | null; times: SessionTimes; added: Record<string, string[]>; rows: WorkoutRow[] | null; split: SplitName }>(null!)
-  function sessionRow(d: string): SessionRow {
-    const { clock: c, times: t, added: a, rows: rs, split: sp } = latest.current
-    const live = c && c.date === d ? c : null
-    const now = Date.now()
-    const daySplit = t[d]?.split ?? (d === today ? sp : rs?.find((x) => x.date === d && SPLITS.includes(x.split as SplitName))?.split ?? null)
-    const start = live?.start ?? t[d]?.start
-    const end = live ? live.end : t[d]?.end
-    const active = live ? clockActive(live, now) : t[d]?.active
-    const paused = live ? clockPaused(live, now) : t[d]?.paused
-    return {
-      date: d,
-      split: daySplit ?? null,
-      started_at: start ? new Date(start).toISOString() : null,
-      finished_at: end ? new Date(end).toISOString() : null,
-      active_seconds: active !== undefined ? Math.round(active / 1000) : null,
-      paused_seconds: paused !== undefined ? Math.round(paused / 1000) : null,
-      added_exercises: a[d] ?? [],
-    }
-  }
-  const flushing = useRef(false)
-  const flush = useCallback(async () => {
-    if (!api.saveSession || flushing.current) return
-    flushing.current = true
-    try {
-      for (const d of readJson<string[]>(DIRTY_KEY, [])) {
-        try {
-          await api.saveSession(sessionRow(d))
-          writeJson(DIRTY_KEY, readJson<string[]>(DIRTY_KEY, []).filter((x) => x !== d))
-        } catch {
-          break // offline or table missing: keep the list, try again next time
-        }
-      }
-    } finally {
-      flushing.current = false
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api])
-  function markDirty(dates: string[]) {
-    const cur = readJson<string[]>(DIRTY_KEY, [])
-    writeJson(DIRTY_KEY, [...new Set([...cur, ...dates])])
-    void flush()
-  }
+  const sessions = useMemo(
+    () =>
+      createSessionQueue(localStorage, DIRTY_KEY, async (d) => {
+        const s = sessionFields(d, latest.current, Date.now())
+        if (s) await api.saveSession?.(s)
+      }),
+    [api],
+  )
   // Backfill once: every day this phone kept a session or added exercises for.
   useEffect(() => {
     if (readJson<boolean>(BACKFILL_KEY, false)) return
     const ds = new Set([...Object.keys(times), ...Object.keys(added), ...(clock ? [clock.date] : [])])
     writeJson(BACKFILL_KEY, true)
-    if (ds.size) markDirty([...ds])
+    if (ds.size) void sessions.mark([...ds])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  // Any change to today's clock, times or added list: send today's row.
+  // Any change to today's clock, times, added list or newest set: send today's row.
   useEffect(() => {
-    if (clock?.date === today || times[today] || added[today]) markDirty([today])
+    if (clock?.date === today || times[today] || added[today]) void sessions.mark([today])
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clock?.start, clock?.pauseAt, clock?.end, times, added])
+  }, [clock?.start, clock?.pauseAt, clock?.end, times, added, rows && api.sets.newest(today)?.set.at])
 
-  useEffect(() => writeJson(CLOCK_KEY, clock), [clock])
+  useEffect(() => writeJson(CLOCK_KEY, kept), [kept])
+  // A clock of an earlier day: keep its times for that day, then let it go.
+  useEffect(() => {
+    if (!kept || kept.date === today || !rows) return
+    const t = kept.end === null ? closeClock(kept, rows) : null
+    if (t) keepTimes(kept.date, t, null)
+    setClock(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kept, today, rows])
+  function keepTimes(d: string, entry: SessionTimes[string], c: Clock | null) {
+    const t = { ...times, [d]: entry }
+    setClock(c)
+    setTimes(t)
+    writeJson(SESSIONS_KEY, t)
+    latest.current = { ...latest.current, clock: c, times: t }
+    void sessions.mark([d])
+  }
   useEffect(() => {
     if (!clock || clock.end !== null) return
     const t = window.setInterval(() => setTick(Date.now()), 1000)
@@ -397,7 +374,7 @@ export function Buhat({ api, footer, top, onToast }: Props) {
 
   // The workout clock starts with the first set of the day (tracker or by hand).
   function startClock() {
-    setClock((c) => (c && c.date === today ? c : { date: today, start: Date.now(), paused: 0, pauseAt: null, end: null }))
+    setClock((c) => (c?.date === today ? c : { date: today, start: Date.now(), paused: 0, pauseAt: null, end: null }))
   }
   function togglePause() {
     const now = Date.now()
@@ -406,23 +383,19 @@ export function Buhat({ api, footer, top, onToast }: Props) {
   function finishWorkout() {
     if (!clock) return
     const now = Date.now()
-    const done = { ...clock, end: now }
-    const t = { ...times, [today]: { active: clockActive(done, now), paused: clockPaused(done, now), start: done.start, end: now, split } }
-    setClock(done)
-    setTimes(t)
-    writeJson(SESSIONS_KEY, t)
+    const done = finishClock(clock, now)
+    const active = clockActive(done, now)
+    keepTimes(clock.date, { active, paused: done.paused, start: done.start, end: now, split }, done)
     setRest(null)
-    onToast(`Workout done · ${minutes(t[today].active)} active, ${minutes(t[today].paused)} paused`)
+    onToast(`Workout done · ${minutes(active)} active, ${minutes(done.paused)} paused`)
   }
   function resumeWorkout() {
-    setClock((c) => c && { ...c, end: null, paused: c.paused + (Date.now() - (c.end ?? Date.now())) })
+    setClock((c) => c && resumeClock(c, Date.now()))
   }
 
   const refresh = useCallback(async () => {
     try {
-      const fresh = await api.load()
-      setRows(fresh)
-      api.writeCache(fresh)
+      await api.sets.load()
       setError('')
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -433,20 +406,20 @@ export function Buhat({ api, footer, top, onToast }: Props) {
   useEffect(() => {
     if (kain || !api.loadKain) return
     api
-      .loadKain(today)
+      .loadKain(localDate())
       .then((k) => {
         setKain(k)
         api.writeKain(k)
       })
       .catch(() => {})
-  }, [api, kain, today])
+  }, [api, kain])
 
   useEffect(() => {
     void refresh()
-    const onVisible = () => document.visibilityState === 'visible' && (void refresh(), setKain(api.readKain()), void flush())
+    const onVisible = () => document.visibilityState === 'visible' && (void refresh(), setKain(api.readKain()), void sessions.flush())
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [refresh, api, flush])
+  }, [refresh, api, sessions])
 
   useEffect(() => {
     if (rest) localStorage.setItem(REST_KEY, JSON.stringify(rest))
@@ -477,20 +450,21 @@ export function Buhat({ api, footer, top, onToast }: Props) {
   const curAssisted = !!cur && (isAssisted(cur.item.ex) || (shown?.weight ?? 0) < 0)
 
   // The newest set logged today, for Undo.
-  const lastToday = useMemo(() => {
-    if (!rows) return null
-    const t = rows.filter((x) => x.date === today && x.sets.length)
-    return t.sort((a, b) => a.time.localeCompare(b.time)).at(-1) ?? null
-  }, [rows, today])
+  const lastToday = useMemo(() => rows && api.sets.newest(today), [api, rows, today])
+
+  // A change is already on the phone and on screen. Give the network a moment before the
+  // button works again (no double tap) and before saying "waiting to send".
+  useEffect(() => api.sets.subscribe(() => setWaiting((n) => Math.min(n, api.sets.waiting()))), [api])
+  async function settle(sending: Promise<void>): Promise<boolean> {
+    await Promise.race([sending, new Promise((r) => window.setTimeout(r, 1500))])
+    setWaiting(api.sets.waiting())
+    return api.sets.waiting() === 0
+  }
 
   function change(field: 'weight' | 'reps', dir: -1 | 1) {
     if (!shown) return
-    const a = Math.abs(shown.weight)
-    // Assisted machines move in 2.5 kg of help (as drawn in option A).
-    const step = field === 'weight' ? (curAssisted ? 2.5 : a >= 40 ? 2.5 : a < 10 ? 0.5 : 1) : 1
-    const min = field === 'weight' ? (curAssisted ? -500 : 0) : 1
-    const v = Math.max(min, Math.round((shown[field] + dir * step) * 10) / 10)
-    setEdit({ ...shown, [field]: field === 'weight' && curAssisted ? Math.min(0, v) : v })
+    const v = field === 'weight' ? stepWeight(shown.weight, dir, curAssisted) : Math.max(1, shown.reps + dir)
+    setEdit({ ...shown, [field]: v })
   }
 
   function setTo(field: 'weight' | 'reps', n: number) {
@@ -510,34 +484,29 @@ export function Buhat({ api, footer, top, onToast }: Props) {
     return [...seen.values()].sort((a, b) => a.localeCompare(b))
   }, [rows])
 
-  async function saveManual(row: WorkoutRow | null, exercise: string, sets: WSet[], date: string): Promise<boolean> {
-    if (!rows) return false
+  async function saveManual(row: WorkoutRow | null, opened: WSet[], exercise: string, sets: CardSet[], date: string): Promise<void> {
+    if (!rows) return
     const daySplit = row?.split ?? rows.find((x) => x.date === date && SPLITS.includes(x.split as SplitName))?.split ?? split
-    try {
-      const saved = await api.saveSets(row, daySplit, exercise, sets, date)
-      const next = row ? (saved ? rows.map((x) => (x.id === saved.id ? saved : x)) : rows.filter((x) => x.id !== row.id)) : saved ? [...rows, saved] : rows
-      setRows(next)
-      api.writeCache(next)
-      setEdit(null)
-      setEditing(false)
-      if (saved && kain && !kain.workoutDays.includes(date)) {
-        const k = { ...kain, workoutDays: [...kain.workoutDays, date] }
-        api.writeKain(k)
-        setKain(k)
-      }
-      onToast(saved ? `Saved ${exercise} ${setsLabel(saved.sets)}` : `Removed ${exercise}`)
-      // Logged by hand today counts like a tracked set: clock runs, rest timer starts.
-      if (saved && date === today && !(clock && clock.end !== null)) {
-        startClock()
-        const st = plan.find((it) => sameExercise(it, exercise))
-        const total = st ? restSeconds(exerciseState(st, next, today, split).target) : 135
-        setRest({ endAt: Date.now() + total * 1000, total, best: null })
-      }
-      return true
-    } catch {
-      onToast('Not saved. Check your connection and try again.')
-      return false
+    const sending = api.sets.saveCard({ row, opened, next: sets, date, time: timeNow(), split: daySplit, exercise })
+    const next = api.sets.rows() ?? rows
+    const saved = next.find((x) => x.date === date && (x.id === row?.id || x.exercise === exercise))
+    setEdit(null)
+    setEditing(false)
+    if (saved && kain && !kain.workoutDays.includes(date)) {
+      const k = { ...kain, workoutDays: [...kain.workoutDays, date] }
+      api.writeKain(k)
+      setKain(k)
     }
+    // Logged by hand today counts like a tracked set: clock runs, rest timer starts.
+    if (saved && date === today && !(clock && clock.end !== null)) {
+      startClock()
+      const st = plan.find((it) => sameExercise(it, exercise))
+      const total = st ? restSeconds(exerciseState(st, next, today, split).target) : 135
+      setRest({ endAt: Date.now() + total * 1000, total, best: null })
+    }
+    const up = await settle(sending)
+    const what = saved ? `${exercise} ${setsLabel(saved.sets)}` : `Removed ${exercise}`
+    onToast(up ? (saved ? `Saved ${what}` : what) : `${what} · on the phone, waiting to send`)
   }
 
   async function logSet(shownSet: WSet | null = shown) {
@@ -545,50 +514,37 @@ export function Buhat({ api, footer, top, onToast }: Props) {
     const set: WSet = { weight: shownSet.weight, reps: shownSet.reps, at: isoLocal() }
     setSaving(true)
     const best = isBest(rows, cur.item, set)
-    try {
-      const saved = await api.saveSet(cur.row, split, cur.row?.exercise ?? cur.item.ex, set, today)
-      navigator.vibrate?.(15)
-      startClock()
-      const next = cur.row ? rows.map((x) => (x.id === saved.id ? saved : x)) : [...rows, saved]
-      setRows(next)
-      api.writeCache(next)
-      setEdit(null)
-      setEditing(false)
-      // Streak and XP live in Kain's saved day; a workout day counts too.
-      if (kain) {
-        const before = rewardsOf(kain, today)
-        const k = { ...kain, workoutDays: [...new Set([...kain.workoutDays, today])], workoutBests: kain.workoutBests + (best ? 1 : 0) }
-        const g = gainOf(before, rewardsOf(k, today))
-        api.writeKain(k)
-        setKain(k)
-        if (g.dayNowSafe && g.streak) onToast(`Workout day · +${g.xp} XP · Day ${g.streak} is safe`)
-      }
-      const doneNow = saved.sets.length >= cur.target.sets
-      const moreLeft = states.some((s, i) => i !== curIndex && !s.complete)
-      if (!doneNow || moreLeft || best) {
-        const total = restSeconds(cur.target)
-        setRest({ endAt: Date.now() + total * 1000, total, best: best ? { name: cur.item.ex, set } : null })
-      }
-      if (doneNow) setSelected(null)
-    } catch {
-      onToast('Set not saved. Check your connection and tap again.')
-    } finally {
-      setSaving(false)
+    const sending = api.sets.log({ row: cur.row, date: today, time: timeNow(), split, exercise: cur.row?.exercise ?? cur.item.ex, set })
+    navigator.vibrate?.(15)
+    startClock()
+    setEdit(null)
+    setEditing(false)
+    // Streak and XP live in Kain's saved day; a workout day counts too.
+    if (kain) {
+      const before = rewardsOf(kain, today)
+      const k = { ...kain, workoutDays: [...new Set([...kain.workoutDays, today])], workoutBests: kain.workoutBests + (best ? 1 : 0) }
+      const g = gainOf(before, rewardsOf(k, today))
+      api.writeKain(k)
+      setKain(k)
+      if (g.dayNowSafe && g.streak) onToast(`Workout day · +${g.xp} XP · Day ${g.streak} is safe`)
     }
+    const doneNow = cur.done.length + 1 >= cur.target.sets
+    const moreLeft = states.some((s, i) => i !== curIndex && !s.complete)
+    if (!doneNow || moreLeft || best) {
+      const total = restSeconds(cur.target)
+      setRest({ endAt: Date.now() + total * 1000, total, best: best ? { name: cur.item.ex, set } : null })
+    }
+    if (doneNow) setSelected(null)
+    await settle(sending)
+    setSaving(false)
   }
 
   async function undoLast() {
-    if (!lastToday || !rows) return
-    try {
-      const after = await api.removeLastSet(lastToday)
-      const next = after ? rows.map((x) => (x.id === after.id ? after : x)) : rows.filter((x) => x.id !== lastToday.id)
-      setRows(next)
-      api.writeCache(next)
-      setRest(null)
-      onToast('Last set removed')
-    } catch {
-      onToast('Could not undo. Check your connection.')
-    }
+    if (!lastToday) return
+    const sending = api.sets.undo(today)
+    setRest(null)
+    onToast('Last set removed')
+    await settle(sending)
   }
 
 
@@ -734,7 +690,7 @@ export function Buhat({ api, footer, top, onToast }: Props) {
 
       {rows && manual && (
         <div ref={manualRef}>
-          <ManualPanel rows={rows} names={names} start={manual} today={today} onClose={() => setManual(null)} onSave={saveManual} />
+          <ManualPanel key={manual.n} rows={rows} names={names} start={manual} onClose={() => setManual(null)} onSave={saveManual} />
         </div>
       )}
 
@@ -769,8 +725,13 @@ export function Buhat({ api, footer, top, onToast }: Props) {
 
       {rows && lastToday && !rest && (
         <button className="link-btn undo-set" onClick={undoLast}>
-          Undo last set ({lastToday.exercise} {fmtKg(lastToday.sets.at(-1)!.weight)} × {lastToday.sets.at(-1)!.reps})
+          Undo last set ({lastToday.row.exercise} {fmtKg(lastToday.set.weight)} × {lastToday.set.reps})
         </button>
+      )}
+      {waiting > 0 && (
+        <p className="small muted undo-set" role="status" style={{ margin: 0 }}>
+          {waiting} {waiting === 1 ? 'change' : 'changes'} waiting to send
+        </p>
       )}
 
       {rows && (

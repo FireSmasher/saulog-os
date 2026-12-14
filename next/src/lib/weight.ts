@@ -1,6 +1,8 @@
 // Bodyweight (Edwin, 1 Dec 2026). Pure helpers here; network below. weight_logs: date, kg,
 // optional time ('' when unknown), source. One row per date + time (supabase/sessions-and-weight-2026-12-01.sql).
 
+import { localDate, localTime } from './day.ts'
+
 export type WeightRow = { date: string; time: string; kg: number; source: string | null }
 
 // One decimal, comma or point, a sane human range.
@@ -27,3 +29,24 @@ export function weightTrend(rows: WeightRow[], today: string): { avg: number | n
   return { avg: a, change: a !== null && b !== null ? Math.round((a - b) * 10) / 10 : null, last }
 }
 
+
+// The form starts at the moment he opens it, not when the app was opened.
+export const newWeighIn = (now = new Date()) => ({ date: localDate(now), time: localTime(now).slice(0, 5) })
+
+// Sends one weigh-in, or throws so it stays in the waiting list.
+export async function sendWeight(upsert: (row: Record<string, unknown>, onConflict: string) => Promise<unknown>, me: string, w: WeightRow): Promise<void> {
+  const error = await upsert({ user_id: me, date: w.date, time: w.time, kg: w.kg, source: w.source ?? 'app' }, 'user_id,date,time')
+  if (error) throw error
+}
+
+// Every weigh-in, oldest first. Supabase returns at most 1,000 rows per request.
+const PAGE = 1000
+export async function allWeights(page: (from: number, to: number) => Promise<Record<string, unknown>[]>): Promise<WeightRow[]> {
+  const out: WeightRow[] = []
+  for (let from = 0; ; from += PAGE) {
+    const rows = await page(from, from + PAGE - 1)
+    for (const r of rows)
+      out.push({ date: String(r.date), time: r.time ? String(r.time).slice(0, 5) : '', kg: Number(r.kg), source: r.source ? String(r.source) : null })
+    if (rows.length < PAGE) return out
+  }
+}

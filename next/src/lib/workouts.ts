@@ -1,18 +1,12 @@
-// Network side of Buhat: every strength row he has (old app and new), and saving a set.
-// One row per exercise per day, `sets` = [{weight, reps}], same shape the old app writes.
+// Network side of Buhat: every strength row he has (old app and new), and the calls
+// the set queue saves with. One row per exercise per day, `sets` = [{weight, reps}], same
+// shape the old app writes (plus `at` and `id`, which the old app ignores).
 import { myId, supabase } from './supabase'
-import { localTime } from './day'
-import { musclesFor, type WorkoutRow, type WSet } from './buhat'
+import { musclesFor, type WorkoutRow } from './buhat'
+import { mergeSession, type SessionRow } from './session-sync'
+import { toRow, type SetDb } from './set-queue'
 
 const PAGE = 1000
-
-function toRow(r: Record<string, unknown>): WorkoutRow | null {
-  if (!Array.isArray(r.sets)) return null // cardio rows keep an object here
-  const sets = (r.sets as Record<string, unknown>[])
-    .map((s) => ({ weight: Number(s.weight), reps: Number(s.reps), ...(typeof s.at === 'string' ? { at: s.at } : {}) }))
-    .filter((s) => Number.isFinite(s.weight) && s.reps > 0)
-  return { id: String(r.id), date: String(r.date), time: String(r.time).slice(0, 5), split: String(r.split), exercise: String(r.exercise), sets }
-}
 
 export async function loadWorkouts(): Promise<WorkoutRow[]> {
   const out: WorkoutRow[] = []
@@ -39,92 +33,55 @@ const MUSCLE_WORD: Record<string, string> = {
   trapezius: 'Back', quadriceps: 'Quads', hamstring: 'Hamstrings', gluteal: 'Glutes', calves: 'Calves',
 }
 
-// Adds the set to today's row for this exercise, or starts the row.
-export async function saveSet(row: WorkoutRow | null, split: string, exercise: string, set: WSet, date: string): Promise<WorkoutRow> {
-  if (row) {
-    const sets = [...row.sets, set]
-    const { error } = await supabase.from('workout_logs').update({ sets }).eq('id', row.id)
+// What the set queue (set-queue.ts) needs from Supabase. A request that hangs gives up after
+// 15 s, so one bad signal never holds back the sets behind it.
+const soon = () => AbortSignal.timeout(15_000)
+export const setDb = (userId: string): SetDb => ({
+  load: loadWorkouts,
+  day: async (date) => {
+    const { data, error } = await supabase
+      .from('workout_logs')
+      .select('id, date, time, split, exercise, sets')
+      .eq('user_id', userId)
+      .eq('date', date)
+      .order('time', { ascending: true })
+      .abortSignal(soon())
     if (error) throw error
-    return { ...row, sets }
-  }
-  const main = musclesFor(exercise).main[0]
-  const { data, error } = await supabase
-    .from('workout_logs')
-    .insert({ date, time: localTime(), split, exercise, muscle: main ? MUSCLE_WORD[main] ?? null : null, sets: [set], notes: 'saulog-next' })
-    .select('id, date, time, split, exercise, sets')
-    .single()
-  if (error) throw error
-  return toRow(data)!
-}
-
-// Log by hand: today's or a past day's row gets exactly these sets (replaces what was
-// there, so it also fixes a wrong set). No sets left: the row goes.
-export async function saveSets(row: WorkoutRow | null, split: string, exercise: string, sets: WSet[], date: string): Promise<WorkoutRow | null> {
-  if (row) {
-    if (!sets.length) {
-      const { error } = await supabase.from('workout_logs').delete().eq('id', row.id)
-      if (error) throw error
-      return null
-    }
-    const { error } = await supabase.from('workout_logs').update({ sets }).eq('id', row.id)
+    return data
+  },
+  insert: async (r) => {
+    const main = musclesFor(r.exercise).main[0]
+    const { error } = await supabase
+      .from('workout_logs')
+      .insert({ ...r, user_id: userId, muscle: main ? MUSCLE_WORD[main] ?? null : null })
+      .abortSignal(soon())
     if (error) throw error
-    return { ...row, sets }
-  }
-  if (!sets.length) return null
-  const main = musclesFor(exercise).main[0]
-  const { data, error } = await supabase
-    .from('workout_logs')
-    .insert({ date, time: localTime(), split, exercise, muscle: main ? MUSCLE_WORD[main] ?? null : null, sets, notes: 'saulog-next by hand' })
-    .select('id, date, time, split, exercise, sets')
-    .single()
-  if (error) throw error
-  return toRow(data)!
-}
-
-// Undo the last set: shorter list, or the row goes when it was the only set.
-export async function removeLastSet(row: WorkoutRow): Promise<WorkoutRow | null> {
-  if (row.sets.length <= 1) {
-    const { error } = await supabase.from('workout_logs').delete().eq('id', row.id)
+  },
+  update: async (id, sets) => {
+    const { data, error } = await supabase.from('workout_logs').update({ sets }).eq('id', id).eq('user_id', userId).select('id').abortSignal(soon())
     if (error) throw error
-    return null
-  }
-  const sets = row.sets.slice(0, -1)
-  const { error } = await supabase.from('workout_logs').update({ sets }).eq('id', row.id)
-  if (error) throw error
-  return { ...row, sets }
-}
+    return data.length
+  },
+  remove: async (id) => {
+    const { data, error } = await supabase.from('workout_logs').delete().eq('id', id).eq('user_id', userId).select('id').abortSignal(soon())
+    if (error) throw error
+    return data.length
+  },
+})
 
-// One row per day in workout_sessions (supabase/workout-sessions.sql): day type, start,
-// finish, active and paused seconds, exercises added that day. Upsert on (user_id, date).
-export type SessionRow = {
-  date: string
-  split: string | null
-  started_at: string | null
-  finished_at: string | null
-  active_seconds: number | null
-  paused_seconds: number | null
-  added_exercises: string[]
-}
-export async function saveSession(s: SessionRow): Promise<void> {
-  const me = await myId()
+// One row per day in workout_sessions (supabase/sessions-and-weight-2026-12-01.sql): day type,
+// start, finish, active and paused seconds, exercises added that day. Reads the row first, so
+// another device's times stay.
+export async function saveSession(me: string, s: SessionRow): Promise<void> {
+  const server = await supabase
+    .from('workout_sessions')
+    .select('date, split, started_at, finished_at, active_seconds, paused_seconds, added_exercises')
+    .eq('user_id', me)
+    .eq('date', s.date)
+    .maybeSingle()
+  if (server.error) throw server.error
   const { error } = await supabase
     .from('workout_sessions')
-    .upsert({ ...s, user_id: me, source: 'saulog-next', updated_at: new Date().toISOString() }, { onConflict: 'user_id,date' })
+    .upsert({ ...mergeSession(s, server.data), user_id: me, source: 'saulog-next', updated_at: new Date().toISOString() }, { onConflict: 'user_id,date' })
   if (error) throw error
-}
-
-const cacheKey = (u: string) => `saulog-next-buhat:${u}`
-export const readWorkoutCache = (u: string): WorkoutRow[] | null => {
-  try {
-    return JSON.parse(localStorage.getItem(cacheKey(u)) || 'null')
-  } catch {
-    return null
-  }
-}
-export const writeWorkoutCache = (u: string, rows: WorkoutRow[]) => {
-  try {
-    localStorage.setItem(cacheKey(u), JSON.stringify(rows))
-  } catch {
-    // storage full: fine
-  }
 }

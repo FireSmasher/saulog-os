@@ -140,7 +140,7 @@ export async function askAi(foods: Food[], photo: Photo | null, transcript: stri
 // ---------- Save ----------
 
 export async function saveMeal(items: PlateItem[], date: string, time: string, photo: Photo | null): Promise<FoodLog[]> {
-  const { data, error } = await supabase.from('food_logs').insert(items.map((i) => toRow(i, date, time))).select(COLUMNS)
+  const { data, error } = await supabase.from('food_logs').upsert(items.map((i) => toRow(i, date, time)), { onConflict: 'id' }).select(COLUMNS)
   if (error) throw error
   const saved = (data ?? []).map(toLog)
   if (photo) void saveThumb(photo, date, time, saved.map((s) => s.id))

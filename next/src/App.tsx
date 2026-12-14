@@ -13,7 +13,9 @@ import { WidgetToken } from './components/WidgetToken'
 import { workoutRunning } from './lib/workout-running'
 import { Weight, type WeightApi } from './components/Weight'
 import { loadWeights, saveWeight } from './lib/weight-sync'
-import { loadWorkouts, readWorkoutCache, removeLastSet, saveSession, saveSet, saveSets, writeWorkoutCache } from './lib/workouts'
+import { saveSession, setDb } from './lib/workouts'
+import { createSetQueue } from './lib/set-queue'
+import { adoptOldKeys } from './lib/user-store'
 
 // Dev only: http://localhost:5173/saulog-os/next/?demo shows made-up data, no sign-in.
 // import.meta.env.DEV is false in the build, so this branch and lib/demo.ts are dropped.
@@ -79,8 +81,7 @@ function SignIn() {
   )
 }
 
-function useLiveApi(session: Session | null | undefined): KainApi | null {
-  const userId = session?.user.id
+function useLiveApi(userId: string | undefined): KainApi | null {
   return useMemo(
     () =>
       userId
@@ -99,19 +100,14 @@ function useLiveApi(session: Session | null | undefined): KainApi | null {
   )
 }
 
-function useBuhatApi(session: Session | null | undefined): BuhatApi | null {
-  const userId = session?.user.id
+function useBuhatApi(userId: string | undefined): BuhatApi | null {
   return useMemo(
     () =>
       userId
         ? {
-            load: loadWorkouts,
-            saveSet,
-            saveSets,
-            removeLastSet,
-            saveSession,
-            readCache: () => readWorkoutCache(userId),
-            writeCache: (rows) => writeWorkoutCache(userId, rows),
+            uid: userId,
+            sets: createSetQueue(userId, setDb(userId), localStorage),
+            saveSession: (s) => saveSession(userId, s),
             readKain: () => readCache(userId),
             writeKain: (d) => writeCache(userId, d),
             loadKain,
@@ -121,13 +117,25 @@ function useBuhatApi(session: Session | null | undefined): BuhatApi | null {
   )
 }
 
-const liveWeight: WeightApi = { load: loadWeights, save: saveWeight }
+function useWeightApi(userId: string | undefined): WeightApi | null {
+  return useMemo(() => (userId ? { uid: userId, load: () => loadWeights(userId), save: (w) => saveWeight(userId, w) } : null), [userId])
+}
+
+// The signed-in account. What the phone kept before the keys had an account moves over first,
+// before any card reads it.
+function useUserId(session: Session | null | undefined): string | undefined {
+  const userId = session?.user.id
+  useMemo(() => userId && adoptOldKeys(userId, localStorage), [userId])
+  return userId
+}
+
 let demoWeights: { date: string; time: string; kg: number; source: string | null }[] = [
   { date: '2026-11-20', time: '08:10', kg: 93.4, source: 'app' },
   { date: '2026-11-26', time: '08:05', kg: 93.0, source: 'app' },
   { date: '2026-11-30', time: '07:55', kg: 92.6, source: 'app' },
 ]
 const demoWeight: WeightApi = {
+  uid: 'demo',
   load: async () => demoWeights,
   save: async (w) => {
     demoWeights = [...demoWeights.filter((x) => x.date !== w.date || x.time !== w.time), w]
@@ -145,8 +153,10 @@ export default function App() {
   const [toast, setToast] = useState<Toast | null>(null)
   const [plusSignal, setPlusSignal] = useState(0)
   const toastTimer = useRef<number | undefined>(undefined)
-  const liveApi = useLiveApi(session)
-  const liveBuhat = useBuhatApi(session)
+  const userId = useUserId(session)
+  const liveApi = useLiveApi(userId)
+  const liveBuhat = useBuhatApi(userId)
+  const weightApi = useWeightApi(userId)
 
   useEffect(() => {
     if (DEMO) {
@@ -161,6 +171,22 @@ export default function App() {
     const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next))
     return () => data.subscription.unsubscribe()
   }, [])
+
+  // Sets waiting on the phone go up from any tab: on opening, on unlock, back online, every 30 s.
+  useEffect(() => {
+    if (!liveBuhat) return
+    const send = () => void liveBuhat.sets.send()
+    const onVisible = () => document.visibilityState === 'visible' && send()
+    send()
+    const t = window.setInterval(send, 30_000)
+    window.addEventListener('online', send)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(t)
+      window.removeEventListener('online', send)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [liveBuhat])
 
   function showToast(text: string, action?: ToastAction) {
     setToast({ text, action })
@@ -193,9 +219,9 @@ export default function App() {
               plusSignal={plusSignal}
               footer={
                 !DEMO &&
-                session && (
+                session && weightApi && (
                   <>
-                  <Weight api={liveWeight} onToast={showToast} />
+                  <Weight api={weightApi} onToast={showToast} />
                   <Reminder />
                   <WidgetToken />
                   <div className="footer-line small muted">
@@ -227,7 +253,7 @@ export default function App() {
                 key={DEMO ? 'demo' : session?.user.id}
                 api={buhatApi}
                 onToast={showToast}
-                top={<Weight key={DEMO ? 'demo-w' : session?.user.id} api={DEMO ? demoWeight : liveWeight} onToast={showToast} />}
+                top={<Weight key={DEMO ? 'demo-w' : session?.user.id} api={DEMO ? demoWeight : weightApi!} onToast={showToast} />}
               />
             </Suspense>
           ) : (

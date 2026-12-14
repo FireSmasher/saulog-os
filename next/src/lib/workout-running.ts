@@ -1,9 +1,12 @@
-// A workout is running: today's Buhat clock started and not finished (saulog-next-clock).
+import { workoutDay } from './session-sync.ts'
+import { storedUser, userKey } from './user-store.ts'
+
+// A workout is running: the Buhat clock of this workout day started and not finished
+// (saulog-next-clock:<account>). After midnight the day is still the one it started on, until 04:00.
 export function workoutRunning(now = new Date(), raw: string | null = readClock()): boolean {
   try {
-    const c = JSON.parse(raw || 'null') as { date?: string; end?: number | null } | null
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-    return !!c && c.date === today && (c.end === null || c.end === undefined)
+    const c = JSON.parse(raw || 'null') as { date: string; end: number | null } | null
+    return !!c && (c.end ?? null) === null && c.date === workoutDay(c, now)
   } catch {
     return false
   }
@@ -11,7 +14,8 @@ export function workoutRunning(now = new Date(), raw: string | null = readClock(
 
 function readClock(): string | null {
   try {
-    return localStorage.getItem('saulog-next-clock')
+    // The second key: the first open after the update, before App has moved it.
+    return localStorage.getItem(userKey('clock', storedUser(localStorage))) ?? localStorage.getItem('saulog-next-clock')
   } catch {
     return null
   }

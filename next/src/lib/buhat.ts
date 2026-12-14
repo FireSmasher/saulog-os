@@ -3,7 +3,7 @@
 
 // `at`: when the set was logged, ISO with his UTC offset (Edwin, 1 Dec 2026: "workout times
 // should always be noted every tap i put in as a set"). Older sets have none; none is invented.
-export type WSet = { weight: number; reps: number; at?: string }
+export type WSet = { weight: number; reps: number; at?: string; id?: string } // id: made on the phone, old sets have none
 
 // Now as ISO with the local offset, e.g. 2026-12-01T18:02:11+01:00.
 export function isoLocal(d = new Date()): string {

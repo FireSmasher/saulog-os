@@ -4,6 +4,7 @@ import { summarise, type DaySummary } from './rewards'
 import { loadWorkouts } from './workouts'
 import { loadActivity, loadSteps, type ActivityLog } from './activity'
 import { bestCount } from './buhat'
+import { storedUser, userKey } from './user-store'
 
 export const COLUMNS = 'id, date, time, name, grams, kcal, protein, carb, fat, is_restaurant, item_type, item_id'
 const PAGE = 1000 // Supabase returns at most 1,000 rows per request
@@ -69,10 +70,10 @@ async function loadAllDays(today: string): Promise<DaySummary[]> {
 
 // Rest or sick days he marked. Table day_marks comes from supabase/next-setup.sql; until it
 // exists the marks live on this phone only.
-const LOCAL_REST = 'saulog-next-rest-days'
+const restKey = () => userKey('rest-days', storedUser(localStorage))
 const localRest = (): string[] => {
   try {
-    return JSON.parse(localStorage.getItem(LOCAL_REST) || '[]') as string[]
+    return JSON.parse(localStorage.getItem(restKey()) || '[]') as string[]
   } catch {
     return []
   }
@@ -87,7 +88,7 @@ async function loadRestDays(): Promise<string[]> {
 }
 
 export async function markRestDay(date: string): Promise<void> {
-  localStorage.setItem(LOCAL_REST, JSON.stringify([...new Set([...localRest(), date])]))
+  localStorage.setItem(restKey(), JSON.stringify([...new Set([...localRest(), date])]))
   await supabase.from('day_marks').upsert({ date, kind: 'rest' }, { onConflict: 'user_id,date' })
 }
 
@@ -117,11 +118,13 @@ export async function loadKain(today: string): Promise<KainData> {
   return { today, history, days, restDays, workoutDays: workouts.days, workoutBests: workouts.bests, activity, steps, targets, savedAt: Date.now() }
 }
 
-// One tap on a usual food: a copy of that exact past row, logged now.
-export async function logAgain(template: FoodLog, today: string): Promise<FoodLog> {
+// One tap on a usual food: a copy of that exact past row, logged now. The id comes from the
+// phone (saveOnce), so sending it again writes the same row.
+export async function logAgain(template: FoodLog, today: string, id: string): Promise<FoodLog> {
   const { data, error } = await supabase
     .from('food_logs')
-    .insert({
+    .upsert({
+      id,
       date: today,
       time: localTime(),
       name: template.name,
@@ -133,7 +136,7 @@ export async function logAgain(template: FoodLog, today: string): Promise<FoodLo
       is_restaurant: template.is_restaurant,
       item_type: template.item_type,
       item_id: template.item_id,
-    })
+    }, { onConflict: 'id' })
     .select(COLUMNS)
     .single()
   if (error) throw error

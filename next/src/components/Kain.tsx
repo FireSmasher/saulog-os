@@ -22,6 +22,8 @@ import { HISTORY_DAYS, type KainData } from '../lib/food'
 import { gain as gainOf, rewards as rewardsFrom, summarise, type Gain, type MoveDay } from '../lib/rewards'
 import { JustLogged, Milestone, StreakSheet } from './Rewards'
 import type { saveMeal } from '../lib/capture'
+import { saveOnce } from '../lib/save-once'
+import { storedUser, userKey } from '../lib/user-store'
 import type { CaptureMode } from './Capture'
 // The capture screen (photo, voice, scanner, search) loads on first use; the service worker
 // precaches it, so it opens offline too.
@@ -39,7 +41,7 @@ import {
 
 export type KainApi = {
   load: (today: string) => Promise<KainData>
-  logAgain: (template: FoodLog, today: string) => Promise<FoodLog>
+  logAgain: (template: FoodLog, today: string, id: string) => Promise<FoodLog>
   deleteLog: (id: string) => Promise<void>
   readCache: () => KainData | null
   writeCache: (data: KainData) => void
@@ -76,8 +78,8 @@ export function moveDays(d: KainData): Map<string, MoveDay> {
   return m
 }
 
-const SEEN = 'saulog-next-milestones'
 function firstTime(days: number, date: string): boolean {
+  const SEEN = userKey('milestones', storedUser(localStorage))
   const key = `${days}:${date}`
   const seen = JSON.parse(localStorage.getItem(SEEN) || '[]') as string[]
   if (seen.includes(key)) return false
@@ -309,7 +311,11 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
     const temp: FoodLog = { ...u.template, id: tempId, date: today, time: localTime() }
     setData((d) => d && { ...d, history: [...d.history, temp] })
     try {
-      const saved = await api.logAgain(u.template, today)
+      const saved = await saveOnce(
+        `${today}|${u.key}`,
+        (id) => data.history.some((l) => l.id === id),
+        (id) => api.logAgain(u.template, today, id),
+      )
       const before = rewardsOf({ ...data }, today)
       const next = { ...data, history: [...data.history, saved] }
       const after = rewardsOf(next, today)

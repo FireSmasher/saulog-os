@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { localDate, localTime } from '../lib/day'
+import { localDate } from '../lib/day'
 import { fullDate } from '../lib/dates'
-import { parseWeight, weightTrend, type WeightRow } from '../lib/weight'
+import { userKey } from '../lib/user-store'
+import { newWeighIn, parseWeight, weightTrend, type WeightRow } from '../lib/weight'
 
 // Bodyweight card (Edwin, 1 Dec 2026). Every weigh-in goes to Supabase (weight_logs); one
 // that cannot be sent yet waits in a list on this phone and is sent on the next open.
-export type WeightApi = { load: () => Promise<WeightRow[]>; save: (w: WeightRow) => Promise<void> }
+export type WeightApi = { uid: string; load: () => Promise<WeightRow[]>; save: (w: WeightRow) => Promise<void> }
 
-const CACHE = 'saulog-next-weights'
-const PENDING = 'saulog-next-weight-pending'
 const read = <T,>(k: string, f: T): T => {
   try {
     return (JSON.parse(localStorage.getItem(k) || 'null') as T) ?? f
@@ -33,11 +32,13 @@ function merge(a: WeightRow[], b: WeightRow[]): WeightRow[] {
 
 export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) => void }) {
   const today = localDate()
+  const CACHE = userKey('weights', api.uid)
+  const PENDING = userKey('weight-pending', api.uid)
   const [rows, setRows] = useState<WeightRow[]>(() => merge(read<WeightRow[]>(CACHE, []), read<WeightRow[]>(PENDING, [])))
   const [open, setOpen] = useState(false)
   const [kg, setKg] = useState('')
   const [date, setDate] = useState(today)
-  const [time, setTime] = useState(localTime().slice(0, 5))
+  const [time, setTime] = useState('')
   const [all, setAll] = useState(false)
 
   const sync = useCallback(async () => {
@@ -56,11 +57,18 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
     } catch {
       // offline: the cached list stays
     }
-  }, [api])
+  }, [api, CACHE, PENDING])
 
   useEffect(() => {
     void sync()
   }, [sync])
+
+  function openForm() {
+    const now = newWeighIn()
+    setDate(now.date)
+    setTime(now.time)
+    setOpen(true)
+  }
 
   const value = parseWeight(kg)
   async function save() {
@@ -99,7 +107,7 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
           </span>
         </div>
         {!open && (
-          <button className="way" onClick={() => setOpen(true)}>
+          <button className="way" onClick={openForm}>
             Log weight
           </button>
         )}

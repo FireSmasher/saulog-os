@@ -219,8 +219,8 @@ export function parseSpoken(text: string): Said[] {
 
 // ---------- Plate maths ----------
 
-let keySeq = 0
-export const newKey = () => `p${Date.now().toString(36)}${(keySeq++).toString(36)}`
+// Also the id of its row in food_logs, so logging the plate again after a lost reply is no double.
+export const newKey = (): string => crypto.randomUUID()
 
 export function itemFromFood(food: Food, grams: number, source: Source, gramsGuess = false): PlateItem {
   return {
@@ -279,7 +279,7 @@ export function sourceNote(i: PlateItem): string {
 export function toRow(i: PlateItem, date: string, time: string) {
   const n = itemNumbers(i)
   return {
-    date, time, name: i.name, grams: i.grams, notes: sourceNote(i),
+    id: i.key, date, time, name: i.name, grams: i.grams, notes: sourceNote(i),
     kcal: n.kcal, protein: n.protein, carb: n.carb, fat: n.fat,
     is_restaurant: false, item_type: 'food', item_id: i.barcode ?? norm(i.name),
   }
