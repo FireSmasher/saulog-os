@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { addDays } from './day.ts'
-import { gain, levelFor, moveXp, rewards, summarise, type DaySummary } from './rewards.ts'
+import { gain, levelFor, moveXp, rewards, summarise, withOneStreak, type DaySummary } from './rewards.ts'
 
 const day = (date: string, protein = 100): DaySummary => ({ date, slots: { lunch: 5 }, protein })
 const run = (start: string, n: number, skip: number[] = []) =>
@@ -93,4 +93,13 @@ test('steps give XP on a logged day but never keep a streak alone', () => {
   const withSteps = rewards({ ...base, steps: new Map([['2026-11-10', 8000], ['2026-11-11', 9000]]) })
   assert.equal(withSteps.xp - plain.xp, 16) // 8000 / 500 on the workout day; today has no log
   assert.equal(withSteps.todayCounts, false)
+})
+
+test('the one streak from his dashboard replaces the number, and food alone no longer saves a day', () => {
+  const r = (days: DaySummary[]) => rewards({ days, today: '2026-10-08', proteinTarget: 160 })
+  const before = r(run('2026-10-01', 7)), after = r(run('2026-10-01', 8))
+  assert.deepEqual(withOneStreak(before, null), before)
+  const g = gain(withOneStreak(before, 0), withOneStreak(after, 0))
+  assert.deepEqual([g.streak, g.dayNowSafe, g.milestone, g.freezeEarned], [0, false, null, false])
+  assert.equal(gain(before, after).dayNowSafe, true)
 })

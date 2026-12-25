@@ -112,11 +112,24 @@ export type KainData = {
   activity: ActivityLog[] // Move rows, last 42 days
   steps: Record<string, number> // steps per day from Apple Health, last 42 days
   targets: Targets | null
+  oneStreak?: number | null // from his dashboard, null when there is none
   savedAt: number
 }
 
+// The newest line his Mac wrote, today's or yesterday's. No table or no line: null.
+async function loadOneStreak(today: string): Promise<number | null> {
+  const { data, error } = await supabase
+    .from('streak_days')
+    .select('days')
+    .gte('date', addDays(today, -1))
+    .lte('date', today)
+    .order('date', { ascending: false })
+    .limit(1)
+  return error || !data?.length ? null : Number(data[0].days)
+}
+
 export async function loadKain(today: string): Promise<KainData> {
-  const [history, days, restDays, targets, workouts, activity, steps] = await Promise.all([
+  const [history, days, restDays, targets, workouts, activity, steps, oneStreak] = await Promise.all([
     loadHistory(today),
     loadAllDays(today),
     loadRestDays(),
@@ -124,8 +137,9 @@ export async function loadKain(today: string): Promise<KainData> {
     loadWorkoutSummary(),
     loadActivity(today).catch(() => [] as ActivityLog[]), // table not pasted yet: Move stays empty
     loadSteps(today).catch(() => ({}) as Record<string, number>),
+    loadOneStreak(today),
   ])
-  return { today, history, days, restDays, workoutDays: workouts.days, workoutBests: workouts.bests, activity, steps, targets, savedAt: Date.now() }
+  return { today, history, days, restDays, workoutDays: workouts.days, workoutBests: workouts.bests, activity, steps, targets, oneStreak, savedAt: Date.now() }
 }
 
 // One tap on a usual food: a copy of that exact past row, logged now. The id comes from the

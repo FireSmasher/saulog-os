@@ -19,7 +19,7 @@ import {
   type WeekDot,
 } from '../lib/day'
 import { HISTORY_DAYS, type KainData } from '../lib/food'
-import { gain as gainOf, rewards as rewardsFrom, summarise, type Gain, type MoveDay } from '../lib/rewards'
+import { gain as gainOf, rewards as rewardsFrom, summarise, withOneStreak, type Gain, type MoveDay } from '../lib/rewards'
 import { JustLogged, Milestone, StreakSheet } from './Rewards'
 import type { saveMeal } from '../lib/capture'
 import { saveOnce } from '../lib/save-once'
@@ -55,7 +55,7 @@ export type KainApi = {
 export function rewardsOf(d: KainData, today: string) {
   const cutoff = addDays(d.today, -HISTORY_DAYS)
   const days = [...d.days.filter((x) => x.date < cutoff), ...summarise(d.history)]
-  return rewardsFrom({
+  const own = rewardsFrom({
     days,
     workoutDays: new Set(d.workoutDays),
     restDays: new Set(d.restDays),
@@ -65,6 +65,7 @@ export function rewardsOf(d: KainData, today: string) {
     proteinTarget: d.targets?.protein ?? 0,
     extraXp: 25 * (d.workoutBests ?? 0),
   })
+  return withOneStreak(own, d.oneStreak)
 }
 
 export function moveDays(d: KainData): Map<string, MoveDay> {
@@ -573,7 +574,7 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
         <Milestone days={sheet.days} rewards={view.rewards} freezeEarned={sheet.freezeEarned} onDone={() => setSheet(null)} />
       )}
       {sheet?.kind === 'streak' && (
-        <StreakSheet rewards={view.rewards} canRest={!view.loggedToday} onRest={restToday} onClose={() => setSheet(null)} />
+        <StreakSheet rewards={view.rewards} canRest={!view.loggedToday && !view.rewards.one} onRest={restToday} onClose={() => setSheet(null)} />
       )}
 
       {capture && (

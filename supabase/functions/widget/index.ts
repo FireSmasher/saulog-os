@@ -82,12 +82,25 @@ Deno.serve(async (req) => {
     today: now.date,
   })
 
+  // The one streak of his dashboard wins when his Mac wrote a line (withOneStreak in the app does the same).
+  const { data: line } = await db
+    .from('streak_days')
+    .select('date,moved,reel,days')
+    .eq('user_id', userId)
+    .gte('date', addDays(now.date, -1))
+    .lte('date', now.date)
+    .order('date', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  const streak = line ? (line.days as number) : r.streak
+  const doneToday = line ? line.date === now.date && line.moved === true && line.reel === true : r.todayCounts
+
   const hoursLeft = Math.max(0, Math.round(((24 * 60 - (now.hour * 60 + now.minute)) / 60) * 10) / 10)
   const body = {
-    streak: r.streak,
-    doneToday: r.todayCounts,
+    streak,
+    doneToday,
     freezes: r.freezes,
-    atRisk: !r.todayCounts && r.streak > 0 && now.hour >= 18,
+    atRisk: !doneToday && streak > 0 && now.hour >= 18,
     hoursLeft,
     updatedAt: new Date().toISOString(),
   }

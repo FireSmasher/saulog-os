@@ -177,19 +177,23 @@ export function StreakSheet({
         <h2 className="sheet-title">
           {rewards.streak} {rewards.streak === 1 ? 'day' : 'days'} in a row
         </h2>
-        <p className="sheet-sub">Best: {rewards.best} days. Any day you log food or a workout counts.</p>
-        <div className="freeze-row">
-          {[0, 1].map((i) => (
-            <span key={i} className={i < rewards.freezes ? 'freeze on' : 'freeze'}>
-              <SnowIcon />
+        <p className="sheet-sub">
+          {rewards.one ? 'A day counts when you moved and posted a reel.' : `Best: ${rewards.best} days. Any day you log food or a workout counts.`}
+        </p>
+        {!rewards.one && (
+          <div className="freeze-row">
+            {[0, 1].map((i) => (
+              <span key={i} className={i < rewards.freezes ? 'freeze on' : 'freeze'}>
+                <SnowIcon />
+              </span>
+            ))}
+            <span className="small muted">
+              {rewards.freezes === 0
+                ? 'No freezes yet. You get one every 7 days in a row.'
+                : `${rewards.freezes} ${rewards.freezes === 1 ? 'freeze' : 'freezes'} ready. One covers a missed day by itself.`}
             </span>
-          ))}
-          <span className="small muted">
-            {rewards.freezes === 0
-              ? 'No freezes yet. You get one every 7 days in a row.'
-              : `${rewards.freezes} ${rewards.freezes === 1 ? 'freeze' : 'freezes'} ready. One covers a missed day by itself.`}
-          </span>
-        </div>
+          </div>
+        )}
         <div className="sheet-bars">
           <div className="bar-row">
             <span>Level {lv.level}</span>

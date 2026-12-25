@@ -81,6 +81,7 @@ export type Rewards = {
   xp: number
   level: Level
   todayCounts: boolean
+  one?: boolean // streak is the one streak of his dashboard (moved and a reel), see withOneStreak
 }
 
 type Input = {
@@ -126,6 +127,12 @@ export function rewards({ days, workoutDays = new Set(), restDays = new Set(), a
   return { streak, best, freezes, frozen, xp, level: levelFor(xp), todayCounts: counted(today) }
 }
 
+// One streak everywhere (Edwin, 25 Dec 2026: "Yes, same rule in both"). His Mac writes the number into
+// streak_days; no row (his crew, or the Mac is off) keeps the app's own streak.
+export function withOneStreak(r: Rewards, days: number | null | undefined): Rewards {
+  return typeof days === 'number' ? { ...r, streak: days, one: true } : r
+}
+
 // What one save changed, for the just-logged sheet.
 export type Gain = {
   xp: number
@@ -141,9 +148,9 @@ export function gain(before: Rewards, after: Rewards): Gain {
   return {
     xp: Math.max(0, after.xp - before.xp),
     levelUp: after.level.level > before.level.level ? after.level.level : null,
-    dayNowSafe: !before.todayCounts && after.todayCounts,
+    dayNowSafe: !after.one && !before.todayCounts && after.todayCounts, // food alone does not save a day of the one streak
     streak: after.streak,
     milestone,
-    freezeEarned: after.freezes > before.freezes,
+    freezeEarned: !after.one && after.freezes > before.freezes,
   }
 }

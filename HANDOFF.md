@@ -846,3 +846,7 @@ New app source in `next/` (Vite + React + TypeScript), built and served at the /
 - One accidental live READ: `scripts/query-logs.py --help` has no help text and ran its default 7-day query with the service key. Nothing written; one workout row id was shown.
 - LEFT: (1) two devices saving the same exercise in the same instant can still lose one set; needs a database function (SQL), not written. (2) Move (`activity.ts`) can still double on a lost reply; his file, not touched. (3) Rows already doubled in the live database are not merged. (4) By-hand card on a row with both assisted and normal sets turns all to minus, as before. (5) Sets after midnight get row time 23:59; the true time is in each set's `at`.
 - NEXT: Edwin opens the app on his phone, logs one set and one weight.
+
+## 25 Dec 2026, one streak everywhere
+
+The app and the widget show the number from table streak_days (withOneStreak in next/src/lib/rewards.ts). No row: the old streak. 128 tests and the build pass. NOT live: Edwin pastes the SQL, puts the functions nudge and widget live, and pushes the app.
