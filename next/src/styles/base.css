@@ -16,8 +16,8 @@ body {
   color: var(--ink);
   background-color: var(--field);
   background-image:
-    radial-gradient(60% 40% at 0% 0%, var(--glow1), transparent 70%),
-    radial-gradient(70% 45% at 100% 100%, var(--glow2), transparent 70%);
+    radial-gradient(320px 260px at 0 0, var(--glow1), transparent 72%),
+    radial-gradient(300px 300px at 100% 100%, var(--glow2), transparent 72%);
   background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
@@ -36,6 +36,11 @@ button {
   cursor: pointer;
 }
 
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* ---------- Layout ---------- */
 
 .screen {
@@ -50,16 +55,10 @@ button {
 
 .header {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 51px;
-}
-
-.header-date {
-  font: var(--t-label);
-  color: var(--ink2);
-  margin: 0 0 2px;
+  min-height: 44px;
 }
 
 .header-title {
@@ -68,26 +67,125 @@ button {
   margin: 0;
 }
 
-/* ---------- Glass ---------- */
+/* ---------- Cards and lists ---------- */
 
 .glass {
   background: var(--glass);
   border: 1px solid var(--edge);
   border-radius: var(--r-card);
-  -webkit-backdrop-filter: blur(var(--blur)) saturate(1.4);
-  backdrop-filter: blur(var(--blur)) saturate(1.4);
+  box-shadow: var(--shadow-card);
 }
 
 .card {
-  padding: 16px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
 .card-title {
-  font: var(--t-section);
+  font: var(--t-card-title);
+  letter-spacing: var(--t-card-title-track);
   margin: 0;
+}
+
+.eyebrow {
+  font: var(--t-small);
+  color: var(--ink2);
+  margin: 0 0 -9px;
+}
+
+.detail {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink2);
+}
+
+.detail svg {
+  width: 18px;
+  height: 18px;
+  margin-top: 1.5px;
+  flex: none;
+}
+
+/* The bottom line of a card: a note or the light button on the left, the action on the right. */
+.card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid var(--edge);
+  padding-top: 14px;
+}
+
+.list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font: var(--t-small);
+  color: var(--ink2);
+}
+
+.list-title {
+  font: var(--t-section);
+  letter-spacing: var(--t-card-title-track);
+  color: var(--ink);
+  margin: 0;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  text-align: left;
+}
+
+.list-row > svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.list-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.list-end {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+  max-width: 45%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.list-row b {
+  font-weight: 600;
+}
+
+.list-row small {
+  font: var(--t-small);
+  color: var(--ink2);
 }
 
 .muted {
@@ -110,12 +208,12 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 34px;
-  padding: 0 14px;
+  height: 44px;
+  padding: 0 16px;
   border-radius: var(--r-pill);
   background: var(--chip);
-  border: 1px solid var(--edge);
-  font: 600 14px/1 var(--font);
+  border: 1px solid var(--control-line);
+  font: 600 15px/1 var(--font);
   white-space: nowrap;
 }
 
@@ -126,13 +224,70 @@ button {
 }
 
 .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   height: 48px;
   border: 0;
-  border-radius: var(--r-pill);
-  background: var(--accent);
-  color: var(--on-accent);
+  border-radius: var(--r-btn);
+  background: var(--ink);
+  color: var(--surface);
   font: 600 16px/1 var(--font);
   padding: 0 20px;
+  white-space: nowrap;
+}
+
+.btn svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+
+.btn-out {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--out-line);
+}
+
+/* ---------- Segmented switch ---------- */
+
+.seg {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  padding: 4px;
+  border-radius: 18px;
+  background: var(--seg);
+}
+
+.seg::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / var(--n));
+  border-radius: 14px;
+  background: var(--seg-on);
+  box-shadow: var(--shadow-seg);
+  transform: translateX(calc(var(--i) * 100%));
+}
+
+.seg button {
+  position: relative;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  font: 600 15px/1 var(--font);
+}
+
+.seg span {
+  margin-left: 4px;
+  font-weight: 500;
+  color: var(--ink2);
 }
 
 .btn:disabled {
@@ -150,7 +305,7 @@ button {
 .field input {
   height: 48px;
   border-radius: 14px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--input-line);
   background: var(--surface);
   padding: 0 14px;
   font: 400 16px/1 var(--font); /* 16px stops iOS zooming into the field */
@@ -187,12 +342,20 @@ button {
   gap: 10px;
 }
 
+.list-row.saving {
+  opacity: 0.55;
+}
+
 .link-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   border: 0;
   background: none;
   padding: 0;
   color: var(--accent);
-  font: var(--t-label);
+  font: 600 15px/1.2 var(--font);
+  text-decoration: none;
 }
 
 /* ---------- Tab bar ---------- */
@@ -205,6 +368,10 @@ button {
   width: min(var(--tab-w), calc(100% - 40px));
   height: var(--tab-h);
   border-radius: var(--r-bar);
+  background: var(--bar-bg);
+  -webkit-backdrop-filter: blur(26px) saturate(1.2);
+  backdrop-filter: blur(26px) saturate(1.2);
+  box-shadow: var(--shadow-bar);
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
@@ -221,12 +388,12 @@ button {
   gap: 3px;
   font: var(--t-tab);
   color: var(--ink2);
-  padding: 6px 0;
+  padding: 8px 0;
 }
 
 .tab[aria-current='page'] {
-  color: var(--ink);
-  font-weight: 700;
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .tab svg {
@@ -252,14 +419,38 @@ button {
 }
 
 .plus:active,
-.btn:active {
+.btn:active,
+.way:active,
+.usual-chip:active {
   transform: scale(0.96);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .plus,
-  .btn {
-    transition: transform 120ms ease;
+  .btn,
+  .way,
+  .usual-chip,
+  .seg::before {
+    transition: transform var(--fast) var(--spring);
+  }
+}
+
+@media (hover: hover) {
+  .btn:hover,
+  .plus:hover {
+    opacity: 0.88;
+  }
+  .btn-out:hover,
+  .way:hover {
+    opacity: 1;
+    border-color: var(--ink);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .tabbar,
+  .toast {
+    background: var(--surface) !important;
   }
 }
 
@@ -279,6 +470,10 @@ button {
 }
 
 .toast {
+  background: var(--bar-bg);
+  -webkit-backdrop-filter: blur(26px) saturate(1.2);
+  backdrop-filter: blur(26px) saturate(1.2);
+  box-shadow: var(--shadow-bar);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -288,170 +483,70 @@ button {
 .toast-action {
   border: 0;
   background: none;
-  padding: 4px 2px;
+  min-height: 44px;
+  margin: -12px 0;
+  padding: 0 6px;
   color: var(--accent);
-  font: 600 14px/1 var(--font);
+  font: 600 15px/1 var(--font);
 }
 
-/* ---------- Kain today (Figma 13:105) ---------- */
+/* ---------- Kain today ---------- */
 
-.header .pill {
-  flex: none;
-  margin-bottom: 9px;
+.pill svg {
+  width: 17px;
+  height: 17px;
 }
 
-.header .pill svg {
-  width: 15px;
-  height: 15px;
-}
-
-.offline-note {
-  margin: -4px 2px 0;
-}
-
-/* Next-meal card: the one solid accent block on the screen, because it is the action. */
-.next-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-  min-height: 89px;
-  padding: 16px 14px 16px 16px;
-  border: 0;
-  border-radius: var(--r-card);
-  background: var(--accent);
-  color: var(--on-accent);
-  text-align: left;
-}
-
-.next-icon {
-  flex: none;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.18);
-  display: grid;
-  place-items: center;
-}
-
-.next-icon svg {
-  width: 24px;
-  height: 24px;
-}
-
-.next-text {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.next-title {
-  font: var(--t-card-title);
-  letter-spacing: var(--t-card-title-track);
-}
-
-.next-detail {
-  font: var(--t-label);
-  opacity: 0.82;
-}
-
-.next-chev {
-  flex: none;
-  width: 20px;
-  height: 20px;
-}
-
-.tiles {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.tile {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px 12px 16px 14px;
-  min-height: 93px;
-}
-
-.tile-text,
-.week-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.tile-label {
-  font: 600 12px/1.25 var(--font);
-  color: var(--ink2);
-}
-
-.tile-sub {
-  font: var(--t-small);
-  color: var(--ink2);
-}
-
-.ring {
-  position: relative;
-  flex: none;
-  width: 52px;
-  height: 52px;
-}
-
-.ring svg {
-  width: 100%;
-  height: 100%;
-  transform: rotate(-90deg);
-}
-
-.ring circle {
-  fill: none;
-  stroke-width: 6;
-}
-
-.ring-track {
-  stroke: var(--track);
-}
-
-.ring-arc {
-  stroke: var(--accent);
-  stroke-linecap: round;
-}
-
-.ring-done {
-  stroke: var(--reward);
-}
-
-.ring-label {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  font: 600 13px/1 var(--font);
+.lead-number {
+  font: 600 64px/1.12 var(--font);
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+  margin: 0;
+}
+
+.lead-label {
+  font: 400 16px/1.4 var(--font);
+  color: var(--ink2);
+  margin: 0 0 16px;
+}
+
+.bar-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font: 600 15px/1.4 var(--font);
+  margin: 12px 0 6px;
+}
+
+.bar-row .muted {
+  font: var(--t-small);
+}
+
+.bar {
+  height: 6px;
+  border-radius: 9px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: 9px;
+  background: var(--accent);
+}
+
+.bar-fill.reward {
+  background: var(--reward);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .ring-arc {
-    transition: stroke-dasharray 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  .bar-fill {
+    transition: width var(--mid) var(--spring);
   }
 }
 
-.week {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  min-height: 61px;
-}
-
-.week-title {
-  font: 600 15px/1.2 var(--font);
+.offline-note {
+  margin: 0;
 }
 
 .dots {
@@ -475,7 +570,7 @@ button {
   border: 1.5px solid var(--line);
   display: grid;
   place-items: center;
-  color: #fff;
+  color: var(--on-reward);
 }
 
 .dot-mark svg {
@@ -484,7 +579,7 @@ button {
 }
 
 .dot-letter {
-  font: 500 10px/1.2 var(--font);
+  font: 500 12px/1.2 var(--font);
   color: var(--ink2);
 }
 
@@ -514,23 +609,22 @@ button {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 40px;
-  border-radius: var(--r-pill);
-  background: var(--chip);
-  border: 1px solid var(--edge);
-  font: 600 13px/1 var(--font);
+  height: 44px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--out-line);
+  font: 600 15px/1 var(--font);
   color: var(--ink);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
 }
 
-.way svg {
+.way svg,
+.usual-chip svg {
   width: 16px;
   height: 16px;
 }
 
 .section-label {
-  font: 600 13px/1.25 var(--font);
+  font: var(--t-small);
   color: var(--ink2);
   margin: 0 0 8px;
 }
@@ -553,100 +647,13 @@ button {
 
 .usual-chip {
   flex: none;
-  padding: 5px 5px 5px 12px;
+  padding: 0 14px;
   scroll-snap-align: start;
+  white-space: nowrap;
 }
 
 .usual-grams {
   font-weight: 400;
-  color: var(--ink2);
-}
-
-.usual-plus {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
-  display: grid;
-  place-items: center;
-}
-
-.usual-plus svg {
-  width: 15px;
-  height: 15px;
-}
-
-.usual-chip:active,
-.way:active,
-.next-card:active {
-  transform: scale(0.97);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .usual-chip,
-  .way,
-  .next-card {
-    transition: transform 120ms ease;
-  }
-}
-
-.meal {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.meal-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 14px 16px 8px;
-}
-
-.meal-title {
-  font: var(--t-section);
-  margin: 0;
-}
-
-.meal-sum {
-  font: var(--t-label);
-  color: var(--ink2);
-  text-align: right;
-}
-
-.meal-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 11px 16px;
-  border-top: 1px solid var(--line);
-}
-
-.meal-row.saving {
-  opacity: 0.55;
-}
-
-.meal-col {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.meal-col-end {
-  align-items: flex-end;
-  flex: none;
-  text-align: right;
-}
-
-.food-name {
-  font: 600 14px/1.25 var(--font);
-}
-
-.food-sub {
-  font: var(--t-small);
   color: var(--ink2);
 }
 
@@ -670,16 +677,61 @@ button {
    split files, so the shared style lives here). */
 .when-chip {
   flex: 1;
-  height: 32px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--line);
+  min-height: 44px;
+  border-radius: 14px;
+  border: 1px solid var(--out-line);
   background: none;
-  font: 600 12.5px/1 var(--font);
-  color: var(--ink2);
+  font: 600 14px/1 var(--font);
+  color: var(--ink);
 }
 
 .when-chip.on {
   background: var(--ink);
   border-color: var(--ink);
   color: var(--surface);
+}
+
+/* ---------- Settings ---------- */
+
+.settings > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.settings > summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings > summary svg,
+.turn {
+  transform: rotate(90deg);
+}
+
+.settings[open] > summary svg,
+[aria-expanded='true'] > .turn {
+  transform: rotate(-90deg);
+}
+
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  padding-top: var(--gap);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .settings > summary svg,
+  .turn {
+    transition: transform var(--fast) var(--spring);
+  }
+}
+
+/* A food and its numbers in Log a meal */
+.food-name {
+  font: 600 15px/1.35 var(--font);
+}
+
+.food-sub {
+  font: var(--t-small);
+  color: var(--ink2);
 }

@@ -8,8 +8,7 @@ import { Kain, type KainApi, type ToastAction } from './components/Kain'
 import type { BuhatApi } from './components/Buhat'
 // Buhat (and its body map) loads when the tab is first opened.
 const Buhat = lazy(() => import('./components/Buhat').then((m) => ({ default: m.Buhat })))
-import { Reminder } from './components/Reminder'
-import { WidgetToken } from './components/WidgetToken'
+import { Settings } from './components/Settings'
 import { workoutRunning } from './lib/workout-running'
 import { Weight, type WeightApi } from './components/Weight'
 import { loadWeights, saveWeight } from './lib/weight-sync'
@@ -22,19 +21,10 @@ import { keepTimeZone } from './lib/push'
 // import.meta.env.DEV is false in the build, so this branch and lib/demo.ts are dropped.
 const DEMO = import.meta.env.DEV && new URLSearchParams(location.search).has('demo')
 
-function todayLabel(date = new Date()): string {
-  const weekday = date.toLocaleDateString('en-GB', { weekday: 'long' })
-  const dayMonth = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-  return `${weekday}, ${dayMonth}`
-}
-
 function Header({ title }: { title: string }) {
   return (
     <header className="header">
-      <div>
-        <p className="header-date">{todayLabel()}</p>
-        <h1 className="header-title">{title}</h1>
-      </div>
+      <h1 className="header-title">{title}</h1>
     </header>
   )
 }
@@ -228,25 +218,7 @@ export default function App() {
               onToast={showToast}
               plusSignal={plusSignal}
               footer={
-                !DEMO &&
-                session && weightApi && (
-                  <>
-                  <Weight api={weightApi} onToast={showToast} />
-                  <Reminder />
-                  <WidgetToken />
-                  <div className="footer-line small muted">
-                    <span>{session.user.email}</span>
-                    <button className="link-btn" onClick={signOut}>
-                      Sign out
-                    </button>
-                  </div>
-                  <div className="footer-line small muted">
-                    <a className="link-btn" href="../?old=1">
-                      Quarters and old app
-                    </a>
-                  </div>
-                  </>
-                )
+                <Settings email={session?.user.email} onSignOut={signOut} />
               }
             />
           ) : (
@@ -263,7 +235,7 @@ export default function App() {
                 key={DEMO ? 'demo' : session?.user.id}
                 api={buhatApi}
                 onToast={showToast}
-                top={<Weight key={DEMO ? 'demo-w' : session?.user.id} api={DEMO ? demoWeight : weightApi!} onToast={showToast} />}
+                weight={<Weight key={DEMO ? 'demo-w' : session?.user.id} api={DEMO ? demoWeight : weightApi!} onToast={showToast} />}
               />
             </Suspense>
           ) : (

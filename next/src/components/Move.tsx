@@ -95,7 +95,6 @@ export function Move({ activity, steps, today, onChange, onToast }: Props) {
 
   return (
     <section className="glass card move" aria-label="Move">
-      <h2 className="card-title">Move</h2>
       <div className="move-days" role="group" aria-label="Day">
         <button className="move-chip" aria-label="Previous day" disabled={day <= oldest} onClick={() => setViewed(addDays(day, -1))}>
           ‹

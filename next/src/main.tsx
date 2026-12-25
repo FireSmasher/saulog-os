@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client'
 import './styles/tokens.css'
 import './styles/base.css'
 import App from './App'
+import { startTheme } from './lib/theme'
+
+startTheme()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

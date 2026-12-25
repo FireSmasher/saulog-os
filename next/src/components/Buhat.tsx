@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Move } from './Move'
 import '../styles/buhat.css'
 import { localDate, localTime } from '../lib/day'
@@ -7,7 +7,6 @@ import {
   clockActive,
   clockPaused,
   exerciseState,
-  fmtKg,
   isAssisted,
   isoLocal,
   setClock as setTimeOf,
@@ -17,10 +16,12 @@ import {
   type Clock,
   GUIDE,
   GUIDE_ALL,
-  groupWords,
   isBest,
   sameExercise,
   restSeconds,
+  isBodyweight,
+  isTimed,
+  setLabel,
   setsLabel,
   todaySplit,
   workedToday,
@@ -36,7 +37,10 @@ import { closeClock, createSessionQueue, finishClock, resumeClock, sessionFields
 import { gain as gainOf } from '../lib/rewards'
 import { rewardsOf, type ToastAction } from './Kain'
 import { BodyMap } from './BodyMap'
-import { CheckIcon, FlameIcon, MedalIcon, MinusIcon, PlusIcon } from './Icons'
+import { planId, WorkoutPlans } from './WorkoutPlans'
+import { LIFTS, type LiftName } from '../lib/lifts'
+import { Segmented } from './Segmented'
+import { BuhatIcon, CheckIcon, ChevronRightIcon, ClockIcon, MedalIcon, MinusIcon, PlayIcon, PlusIcon, SwapIcon } from './Icons'
 
 export type BuhatApi = {
   uid: string // the account, part of every key on the phone
@@ -47,8 +51,8 @@ export type BuhatApi = {
   saveSession?: (s: SessionRow) => Promise<void> // workout_sessions, one row per day
 }
 
-type Props = { api: BuhatApi; footer?: ReactNode; top?: ReactNode; onToast: (text: string, action?: ToastAction) => void }
-
+type Props = { api: BuhatApi; footer?: ReactNode; weight: ReactNode; onToast: (text: string, action?: ToastAction) => void }
+type View = 'today' | 'plans' | 'history'
 type Rest = { endAt: number; total: number; best: { name: string; set: WSet } | null }
 function readJson<T>(k: string, fallback: T): T {
   try {
@@ -67,10 +71,6 @@ function writeJson(k: string, v: unknown) {
 }
 type GuideItemT = (typeof GUIDE)[SplitName][number]
 const minutes = (ms: number) => `${Math.round(ms / 60_000)} min`
-
-function todayLabel(date = new Date()): string {
-  return `${date.toLocaleDateString('en-GB', { weekday: 'long' })}, ${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
-}
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, Math.floor(s % 60))).padStart(2, '0')}`
 
@@ -179,9 +179,9 @@ function ManualPanel({ rows, names, start, onClose, onSave }: {
   }
 
   return (
-    <section className="glass card manual-sheet manual-inline" aria-label="Log by hand">
-        <h2 className="card-title manual-full">Log by hand</h2>
-        <label className="field manual-full">
+    <section className="glass card" aria-label="Log by hand">
+        <h2 className="card-title">Log by hand</h2>
+        <label className="field">
           Exercise
           <input list="buhat-names" value={name} placeholder="DB Bench Press" autoCapitalize="words" onChange={(e) => setName(e.target.value)} />
           <datalist id="buhat-names">
@@ -190,16 +190,16 @@ function ManualPanel({ rows, names, start, onClose, onSave }: {
             ))}
           </datalist>
         </label>
-        <label className="field manual-full">
+        <label className="field">
           Day
           <input type="date" value={date} max={localDate()} onChange={(e) => e.target.value && setDate(e.target.value)} />
         </label>
-        <label className="manual-full assist-toggle">
+        <label className="assist-toggle">
           <input type="checkbox" checked={assisted} onChange={(e) => setAssisted(e.target.checked)} />
           Assisted machine: kg is the help, saved as minus kg
         </label>
-        {existing && <span className="small muted manual-full">Already logged that day: {setsLabel(existing.sets)}. Saving changes only what you change here.</span>}
-        <div className="manual-sets manual-full">
+        {existing && <span className="small muted">Already logged that day: {setsLabel(existing.sets, existing.exercise)}. Saving changes only what you change here.</span>}
+        <div className="manual-sets">
           {sets.map((d, i) => (
             <div className="manual-set" key={i}>
               <span className="small muted">Set {i + 1}</span>
@@ -224,20 +224,22 @@ function ManualPanel({ rows, names, start, onClose, onSave }: {
             + Add set
           </button>
         </div>
-        {bad && <span className="small muted manual-full">Each set needs kg and whole reps.</span>}
-        <button className="btn sheet-btn" disabled={!canSave} onClick={() => void save()}>
-          {busy ? 'Saving' : opened.current.row && !cleanCount ? 'Remove this exercise' : 'Save'}
-        </button>
-        <button className="link-btn" onClick={onClose}>
-          Cancel
-        </button>
+        {bad && <span className="small muted">Each set needs kg and whole reps.</span>}
+        <div className="card-foot">
+          <button className="link-btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn" disabled={!canSave} onClick={() => void save()}>
+            {busy ? 'Saving' : opened.current.row && !cleanCount ? 'Remove this exercise' : 'Save'}
+          </button>
+        </div>
     </section>
   )
 }
 
 // Option A (Edwin picked 1 Dec 2026): one big button, prefilled with the set to log. While
 // resting, the countdown runs inside it; tapping it still logs the next set at once.
-function LogButton({ set, rest, saving, onLog }: { set: WSet; rest: Rest | null; saving: boolean; onLog: () => void }) {
+function LogButton({ n, name, set, rest, saving, onLog }: { n: number; name: string; set: WSet; rest: Rest | null; saving: boolean; onLog: () => void }) {
   const [now, setNow] = useState(Date.now())
   const buzzed = useRef(false)
   useEffect(() => {
@@ -254,26 +256,25 @@ function LogButton({ set, rest, saving, onLog }: { set: WSet; rest: Rest | null;
     }
   }, [rest, left])
   const frac = rest && rest.total > 0 ? left / rest.total : 0
-  const what = `${fmtKg(set.weight)} × ${set.reps}${set.weight < 0 ? ' assisted' : ''}`
+  const what = `${setLabel(set, name)}${set.weight < 0 ? ' assisted' : ''}`
   return (
     <button
       className={rest ? 'log-big resting' : 'log-big'}
       disabled={saving}
       onClick={onLog}
-      aria-label={`Log set, ${what}${rest ? `, rest ${left > 0 ? mmss(Math.ceil(left)) + ' left' : 'done'}` : ''}`}
+      aria-label={`Log set ${n}, ${what}${rest ? `, rest ${left > 0 ? mmss(Math.ceil(left)) + ' left' : 'done'}` : ''}`}
     >
       {rest && <span className="log-rest-fill" style={{ transform: `scaleX(${frac})` }} aria-hidden="true" />}
       <span className="log-big-text">
         <CheckIcon />
-        <strong>Log set</strong>
-        <small>{fmtKg(set.weight).replace(' kg', ' kg')} × {set.reps}</small>
+        Log set {n}
       </span>
       {rest && <span className="log-rest-time">{left > 0 ? `Rest ${mmss(Math.ceil(left))}` : 'Rest done'}</span>}
     </button>
   )
 }
 
-export function Buhat({ api, footer, top, onToast }: Props) {
+export function Buhat({ api, footer, weight, onToast }: Props) {
   const REST_KEY = userKey('rest', api.uid)
   const CLOCK_KEY = userKey('clock', api.uid)
   const SESSIONS_KEY = userKey('sessions', api.uid) // date -> { active, paused } in ms, this phone only
@@ -310,6 +311,10 @@ export function Buhat({ api, footer, top, onToast }: Props) {
   const [tick, setTick] = useState(Date.now())
   const [openDay, setOpenDay] = useState<string | null>(null)
   const [historyCount, setHistoryCount] = useState(7)
+  const [openPlan, setOpenPlan] = useState<LiftName | null>(null)
+  const [view, setView] = useState<View>('today')
+  const [started, setStarted] = useState(false) // Start workout tapped, no set yet: the clock waits for the first set
+  const [picking, setPicking] = useState(false)
   const manualRef = useRef<HTMLDivElement>(null)
   const [added, setAdded] = useState<Record<string, string[]>>(() => readJson<Record<string, string[]>>(ADDED_KEY, {}))
   const [adding, setAdding] = useState<string | null>(null)
@@ -442,11 +447,12 @@ export function Buhat({ api, footer, top, onToast }: Props) {
   const cur = curIndex >= 0 ? states[curIndex] : null
   const shown = edit ?? cur?.next ?? null
   const worked = useMemo(() => workedToday(states.filter((s) => s.done.length).map((s) => s.item.ex)), [states])
-  const r = kain ? rewardsOf(kain, today) : null
+  const planned = useMemo(() => workedToday(plan.map((it) => it.ex)), [plan])
   const allDone = states.length > 0 && firstOpen === -1
   const setsToday = states.reduce((t, s) => t + s.done.length, 0)
   const nextSplit = rows ? rotationNext(rows, today, true) : 'Full Body'
   const days = useMemo(() => (rows ? workoutDays(rows).filter((d) => d.date !== today) : []), [rows, today])
+  const timed = !!cur && isTimed(cur.item.ex)
   const curAssisted = !!cur && (isAssisted(cur.item.ex) || (shown?.weight ?? 0) < 0)
 
   // The newest set logged today, for Undo.
@@ -463,7 +469,7 @@ export function Buhat({ api, footer, top, onToast }: Props) {
 
   function change(field: 'weight' | 'reps', dir: -1 | 1) {
     if (!shown) return
-    const v = field === 'weight' ? stepWeight(shown.weight, dir, curAssisted) : Math.max(1, shown.reps + dir)
+    const v = field === 'weight' ? stepWeight(shown.weight, dir, curAssisted) : Math.max(1, shown.reps + dir * (timed ? 5 : 1))
     setEdit({ ...shown, [field]: v })
   }
 
@@ -501,11 +507,11 @@ export function Buhat({ api, footer, top, onToast }: Props) {
     if (saved && date === today && !(clock && clock.end !== null)) {
       startClock()
       const st = plan.find((it) => sameExercise(it, exercise))
-      const total = st ? restSeconds(exerciseState(st, next, today, split).target) : 135
+      const total = st ? restSeconds(exerciseState(st, next, today, split).target, st) : 135
       setRest({ endAt: Date.now() + total * 1000, total, best: null })
     }
     const up = await settle(sending)
-    const what = saved ? `${exercise} ${setsLabel(saved.sets)}` : `Removed ${exercise}`
+    const what = saved ? `${exercise} ${setsLabel(saved.sets, exercise)}` : `Removed ${exercise}`
     onToast(up ? (saved ? `Saved ${what}` : what) : `${what} · on the phone, waiting to send`)
   }
 
@@ -531,10 +537,13 @@ export function Buhat({ api, footer, top, onToast }: Props) {
     const doneNow = cur.done.length + 1 >= cur.target.sets
     const moreLeft = states.some((s, i) => i !== curIndex && !s.complete)
     if (!doneNow || moreLeft || best) {
-      const total = restSeconds(cur.target)
-      setRest({ endAt: Date.now() + total * 1000, total, best: best ? { name: cur.item.ex, set } : null })
+      const total = restSeconds(cur.target, cur.item)
+      setRest(total || best ? { endAt: Date.now() + total * 1000, total, best: best ? { name: cur.item.ex, set } : null } : null)
     }
-    if (doneNow) setSelected(null)
+    // Pairs: no rest after the first one, so go to its partner, and back after the partner's set.
+    const partner = cur.item.rest === 0 ? curIndex + 1 : states[curIndex - 1]?.item.rest === 0 ? curIndex - 1 : -1
+    if (states[partner] && !states[partner].complete) setSelected(partner)
+    else if (doneNow) setSelected(null)
     await settle(sending)
     setSaving(false)
   }
@@ -547,346 +556,519 @@ export function Buhat({ api, footer, top, onToast }: Props) {
     await settle(sending)
   }
 
+  const lifting = started || (!!clock && clock.end === null)
+  const finished = !!clock && clock.end !== null && !lifting
+  const screen = view !== 'today' ? view : lifting ? 'lift' : finished ? 'done' : 'before'
+  const title = useRef<HTMLHeadingElement>(null)
+  const was = useRef(screen)
+  // A new screen starts at the top. Start and Finish take their own button away, so the title gets the focus.
+  useLayoutEffect(() => {
+    const before = was.current
+    if (before === screen) return
+    was.current = screen
+    window.scrollTo(0, 0)
+    if (view === 'today' && before !== 'plans' && before !== 'history') title.current?.focus({ preventScroll: true })
+  }, [screen, view])
+
+  function show(v: View) {
+    setView(v)
+    setManual(null)
+    setPicking(false)
+  }
+  function openManual(name: string, date: string) {
+    setManual({ name, date })
+    window.setTimeout(() => manualRef.current?.scrollIntoView({ block: 'center' }), 50)
+  }
+  function seePlan() {
+    show('plans')
+    setOpenPlan(split)
+    window.setTimeout(() => {
+      const head = document.getElementById(planId(split))
+      head?.focus({ preventScroll: true })
+      head?.scrollIntoView({ block: 'start' })
+    }, 50)
+  }
+  function leave() {
+    setStarted(false)
+    finishWorkout()
+  }
+
+  const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
+  const setsText = (s: string) => s.replace(/ x /g, ' × ').replace(' /side', ', each side')
+  const moved = (kain?.activity ?? []).filter((a) => a.date === today).reduce((t, a) => t + (a.minutes ?? 0), 0)
+
+  const splitChips = picking && (
+    <div className="split-chips" role="group" aria-label="Workout">
+      {SPLITS.map((s) => (
+        <button
+          key={s}
+          className={s === split ? 'when-chip on' : 'when-chip'}
+          aria-pressed={s === split}
+          onClick={() => {
+            setOverride(s === (rows ? todaySplit(rows, today) : 'Full Body') ? null : s)
+            setSelected(null)
+            setEdit(null)
+            setPicking(false)
+          }}
+        >
+          {s}
+        </button>
+      ))}
+    </div>
+  )
+
+  const manualPanel = rows && manual && (
+    <div ref={manualRef}>
+      <ManualPanel key={manual.n} rows={rows} names={names} start={manual} onClose={() => setManual(null)} onSave={saveManual} />
+    </div>
+  )
+
+  const waitingNote = waiting > 0 && (
+    <p className="small muted center" role="status">
+      {count(waiting, 'change')} waiting to send
+    </p>
+  )
+
+  const addPanel =
+    adding === null ? (
+      <button className="link-btn" onClick={() => setAdding('')}>
+        <PlusIcon /> Add exercise
+      </button>
+    ) : (
+      <section className="glass card" aria-label="Add exercise to today">
+        <label className="field">
+          Add any exercise to today
+          <input
+            list="buhat-add-names"
+            value={adding}
+            autoFocus
+            placeholder="Assisted Pull-Up"
+            autoCapitalize="words"
+            enterKeyHint="done"
+            onChange={(e) => setAdding(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && addExercise(adding)}
+          />
+          <datalist id="buhat-add-names">
+            {names.map((n) => (
+              <option key={n} value={n} />
+            ))}
+          </datalist>
+        </label>
+        <div className="card-foot">
+          <button className="link-btn" onClick={() => setAdding(null)}>
+            Cancel
+          </button>
+          <button className="btn" disabled={!adding.trim()} onClick={() => addExercise(adding)}>
+            Add
+          </button>
+        </div>
+      </section>
+    )
+
+  // Exercises with sets today. A tap opens the sets to fix them.
+  const doneRows = (items: { key: string; name: string; sets: WSet[] }[]) =>
+    items.map((x) => (
+      <li key={x.key}>
+        <button className="list-row" onClick={() => openManual(x.name, today)}>
+          <span className="done-tick">
+            <CheckIcon />
+          </span>
+          <span className="list-main">
+            <b>{x.name}</b>
+            <small>{setsLabel(x.sets, x.name)}</small>
+          </span>
+          <ChevronRightIcon />
+        </button>
+      </li>
+    ))
+  const extraRows = extras.map((x) => ({ key: x.id, name: x.exercise, sets: x.sets }))
+  const doneItems = (all: boolean) => [
+    ...states.filter((s) => (all ? s.done.length > 0 : s.complete)).map((s) => ({ key: s.item.ex, name: s.row?.exercise ?? s.item.ex, sets: s.done })),
+    ...extraRows,
+  ]
+
+  const header =
+    screen === 'lift' ? (
+      <header className="header">
+        <h1 className="header-title" ref={title} tabIndex={-1}>
+          {split}
+        </h1>
+        {!allDone && (
+          <button className="pill" onClick={leave}>
+            Finish
+          </button>
+        )}
+      </header>
+    ) : (
+      <>
+        <header className="header">
+          <h1 className="header-title" ref={title} tabIndex={-1}>
+            Buhat
+          </h1>
+        </header>
+        <Segmented
+          label="Buhat"
+          items={[
+            { id: 'today', label: 'Today' },
+            { id: 'plans', label: 'Plans', count: Object.keys(LIFTS).length },
+            { id: 'history', label: 'History', count: days.length },
+          ]}
+          value={view}
+          onChange={show}
+        />
+      </>
+    )
+
+  if (screen === 'plans') {
+    return (
+      <>
+        {header}
+        <WorkoutPlans open={openPlan} onOpen={setOpenPlan} />
+        {footer}
+      </>
+    )
+  }
+
+  const loading = !rows && (
+    <section className="glass card small muted">{error ? `Could not load your workouts: ${error}` : 'Loading your workouts'}</section>
+  )
+
+  if (screen === 'history') {
+    return (
+      <>
+        {header}
+        {weight}
+        {loading}
+        {rows && (
+          <section aria-label="Past workouts">
+            <div className="list-head">
+              <h2 className="list-title">Past workouts</h2>
+              <button className="link-btn" onClick={() => openManual('', today)}>
+                <PlusIcon /> Log by hand
+              </button>
+            </div>
+            {manualPanel}
+            {waitingNote}
+            {days.length === 0 && <p className="small muted">Your finished workouts show here.</p>}
+            <ul className="list">
+              {days.slice(0, historyCount).map((d) => (
+                <li key={d.date}>
+                  <button className="list-row" aria-expanded={openDay === d.date} onClick={() => setOpenDay((o) => (o === d.date ? null : d.date))}>
+                    <span className="list-main">
+                      <b>{d.splits.join(' + ') || 'Workout'}</b>
+                      <small>{fullDate(d.date)}</small>
+                    </span>
+                    <span className="list-end">
+                      <small>{count(d.sets, 'set')}</small>
+                    </span>
+                    <ChevronRightIcon className="turn" />
+                  </button>
+                  {openDay === d.date && (
+                    <div className="day-body">
+                      <p className="small muted">
+                        {count(d.rows.length, 'exercise')}
+                        {times[d.date] ? `, ${minutes(times[d.date].active)} active` : ''}
+                      </p>
+                      {d.rows.map((x) => (
+                        <button key={x.id} className="history-ex" onClick={() => openManual(x.exercise, d.date)}>
+                          <b>{x.exercise}</b>
+                          <span className="history-sets">
+                            {x.sets.map((st, k) => (
+                              <span key={k} className="set-cell">
+                                <span>
+                                  {setLabel(st, x.exercise)}
+                                </span>
+                                {setTimeOf(st) && <small className="set-time">{setTimeOf(st)}</small>}
+                              </span>
+                            ))}
+                            {x.sets.some((st) => st.weight < 0) && <span>(assisted)</span>}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {days.length > historyCount && (
+              <button className="link-btn" onClick={() => setHistoryCount((n) => n + 14)}>
+                Show older workouts
+              </button>
+            )}
+          </section>
+        )}
+        {footer}
+      </>
+    )
+  }
+
+  if (screen === 'lift') {
+    const next = states.map((s, i) => ({ s, i })).filter(({ s, i }) => !s.complete && i !== curIndex)
+    const done = doneItems(false)
+    return (
+      <>
+        {header}
+        {loading}
+        {rows && rest?.best && (
+          <div className="best-banner" role="status">
+            <span className="best-icon">
+              <MedalIcon />
+            </span>
+            <span className="best-text">
+              <small>New best</small>
+              <strong>
+                {rest.best.name} {setLabel(rest.best.set, rest.best.name)}
+              </strong>
+            </span>
+            <span className="best-xp">+25 XP</span>
+          </div>
+        )}
+        {rows && cur && shown && (
+          <section className="glass card" aria-label="Log a set">
+            <p className="eyebrow">
+              Exercise {curIndex + 1} of {states.length}
+            </p>
+            <h2 className="card-title">{cur.item.ex}</h2>
+            <p className="detail">
+              <ClockIcon />
+              {setsText(cur.item.sets)}, {cur.item.rest === 0 ? `no rest, then ${states[curIndex + 1]?.item.ex}` : `rest ${mmss(restSeconds(cur.target, cur.item))} min`}
+            </p>
+            <p className="detail">
+              <CheckIcon />
+              {cur.item.cue || cur.nudge}
+            </p>
+            {cur.last.length > 0 && (
+              <p className="detail">
+                <BuhatIcon />
+                Last time {setsLabel(cur.last, cur.item.ex)}
+              </p>
+            )}
+            <div className="set-bars" role="img" aria-label={`${cur.done.length} of ${cur.target.sets} sets done`}>
+              {Array.from({ length: cur.target.sets }, (_, i) => (
+                <i key={i} className={i < cur.done.length ? 'on' : ''} />
+              ))}
+            </div>
+            {!(isBodyweight(cur.item.ex) && shown.weight === 0) && (
+              <div className="log-step">
+                <button aria-label={shown.weight < 0 ? 'More help' : 'Less weight'} onClick={() => change('weight', -1)}>
+                  <MinusIcon />
+                </button>
+                <label className="log-val">
+                  <NumField label={shown.weight < 0 ? 'Kilos of help' : 'Weight in kilos'} value={shown.weight} decimal onChange={(n) => setTo('weight', n)} />
+                  <small>{shown.weight < 0 ? 'kg help' : 'kg'}</small>
+                </label>
+                <button aria-label={shown.weight < 0 ? 'Less help' : 'More weight'} onClick={() => change('weight', 1)}>
+                  <PlusIcon />
+                </button>
+              </div>
+            )}
+            <div className="log-step">
+              <button aria-label={timed ? '5 seconds less' : 'One rep less'} onClick={() => change('reps', -1)}>
+                <MinusIcon />
+              </button>
+              <label className="log-val">
+                <NumField label={timed ? 'Seconds' : 'Reps'} value={shown.reps} decimal={false} onChange={(n) => setTo('reps', n)} />
+                <small>{timed ? 'sec' : shown.reps === 1 ? 'rep' : 'reps'}</small>
+              </label>
+              <button aria-label={timed ? '5 seconds more' : 'One rep more'} onClick={() => change('reps', 1)}>
+                <PlusIcon />
+              </button>
+            </div>
+            <LogButton
+              n={cur.done.length + 1}
+              name={cur.item.ex}
+              set={shown}
+              rest={rest}
+              saving={saving}
+              onLog={() => {
+                setRest(null)
+                void logSet()
+              }}
+            />
+            <div className="log-links">
+              {rest && (
+                <button className="link-btn" onClick={() => setRest(null)}>
+                  Skip rest
+                </button>
+              )}
+              <button className="link-btn" onClick={() => setTo('weight', -shown.weight || -20)}>
+                {shown.weight < 0 ? 'Normal kg' : 'Assisted'}
+              </button>
+              <button className="link-btn" onClick={() => openManual(cur.row?.exercise ?? cur.item.ex, today)}>
+                Type by hand
+              </button>
+              <button className="link-btn" onClick={seePlan}>
+                See plan
+              </button>
+            </div>
+          </section>
+        )}
+        {rows && allDone && (
+          <section className="glass card" aria-label="All exercises done">
+            <p className="eyebrow">{count(setsToday, 'set')}</p>
+            <h2 className="card-title">All {states.length} exercises done</h2>
+            <button className="btn btn-tall" onClick={leave}>
+              <CheckIcon />
+              Finish workout
+            </button>
+          </section>
+        )}
+        {waitingNote}
+        {manualPanel}
+        {next.length > 0 && (
+          <section aria-label="Next exercises">
+            <h2 className="list-title">Next</h2>
+            <ul className="list">
+              {next.map(({ s, i }) => (
+                <li key={s.item.ex}>
+                  <button
+                    className="list-row"
+                    onClick={() => {
+                      setSelected(i)
+                      setEdit(null)
+                      setRest(null)
+                      window.scrollTo(0, 0)
+                    }}
+                  >
+                    <span className="list-main">
+                      <b>{s.item.ex}</b>
+                    </span>
+                    <span className="list-end">
+                      <small>{s.done.length ? `${s.done.length} of ${s.target.sets} sets done` : setsText(s.item.sets)}</small>
+                    </span>
+                    <ChevronRightIcon />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {done.length > 0 && (
+          <section aria-label="Done exercises">
+            <h2 className="list-title">Done</h2>
+            <ul className="list">{doneRows(done)}</ul>
+          </section>
+        )}
+        {clock && (
+          <section className="list-row clock-row" aria-label="Workout time">
+            <span className="list-main">
+              <b className="clock-time">{mmss(clockActive(clock, tick) / 1000)}</b>
+              <small>
+                {clock.pauseAt !== null ? 'Paused' : 'Active time'}
+                {clockPaused(clock, tick) >= 1000 ? `, ${mmss(clockPaused(clock, tick) / 1000)} of pause not counted` : ''}
+              </small>
+            </span>
+            <button className="way" onClick={togglePause}>
+              {clock.pauseAt !== null ? 'Resume' : 'Pause'}
+            </button>
+          </section>
+        )}
+        {rows && (
+          <div className="lift-links">
+            {lastToday && (
+              <button className="link-btn" onClick={undoLast}>
+                Undo last set ({lastToday.row.exercise} {setLabel(lastToday.set, lastToday.row.exercise)})
+              </button>
+            )}
+            {addPanel}
+            <button className="link-btn" aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
+              <SwapIcon /> Change workout
+            </button>
+            {splitChips}
+          </div>
+        )}
+      </>
+    )
+  }
 
   return (
     <>
-      <header className="header">
-        <div>
-          <p className="header-date">{todayLabel()}</p>
-          <h1 className="header-title">Buhat</h1>
-        </div>
-        {r && (
-          <div className="header-pills">
-            <span className={r.streak > 0 ? 'pill pill-reward' : 'pill'}>
-              <FlameIcon />
-              {r.streak}
-            </span>
-            <span className="pill">Lv {r.level.level}</span>
-          </div>
-        )}
-      </header>
-
-      <div className="split-chips" role="group" aria-label="Session">
-        {SPLITS.map((s) => (
-          <button
-            key={s}
-            className={s === split ? 'when-chip on' : 'when-chip'}
-            onClick={() => {
-              setOverride(s === (rows ? todaySplit(rows, today) : 'Full Body') ? null : s)
-              setSelected(null)
-              setEdit(null)
-            }}
-          >
-            {s}
-          </button>
-        ))}
-      </div>
-
-      {error && !rows && <section className="glass card small muted">Could not load your workouts: {error}</section>}
-      {!rows && !error && <section className="glass card small muted">Loading your workouts</section>}
-
-      {kain && (
-        <Move
-          activity={kain.activity ?? []}
-          steps={kain.steps ?? {}}
-          today={today}
-          onToast={onToast}
-          onChange={(activity) => {
-            const next = { ...kain, activity }
-            setKain(next)
-            api.writeKain(next)
-          }}
-        />
-      )}
-
-      {rows && rest?.best && (
-        <div className="best-banner">
-          <span className="best-icon">
-            <MedalIcon />
-          </span>
-          <span className="best-text">
-            <small>New best</small>
-            <strong>
-              {rest.best.name} {fmtKg(rest.best.set.weight)} × {rest.best.set.reps}
-            </strong>
-          </span>
-          <span className="best-xp">+25 XP</span>
-        </div>
-      )}
-      {rows && cur && shown ? (
-        <section className="log-card" aria-label="Log a set">
-          <div className="log-top">
-            <span className="small muted">
-              Set {cur.done.length + 1} of {cur.target.sets} · {split} · {curIndex + 1} of {states.length}
-            </span>
-            <span className="log-dots" aria-hidden="true">
-              {Array.from({ length: cur.target.sets }, (_, i) => (
-                <i key={i} className={i < cur.done.length + 1 ? 'on' : ''} />
-              ))}
-            </span>
-          </div>
-          <h2 className="log-name">{cur.item.ex}</h2>
-          <span className="small muted log-last">
-            {cur.last.length ? `Last time ${setsLabel(cur.last)}` : cur.item.cue || cur.nudge}
-            {cur.target.perSide ? ' · each side' : ''}
-          </span>
-          <div className="log-step">
-            <button aria-label={shown.weight < 0 ? 'More help' : 'Less weight'} onClick={() => change('weight', -1)}>
-              <MinusIcon />
-            </button>
-            <label className="log-val">
-              <NumField label={shown.weight < 0 ? 'Kilos of help' : 'Weight in kilos'} value={shown.weight} decimal onChange={(n) => setTo('weight', n)} />
-              <small>{shown.weight < 0 ? 'kg help' : 'kg'}</small>
-            </label>
-            <button aria-label={shown.weight < 0 ? 'Less help' : 'More weight'} onClick={() => change('weight', 1)}>
-              <PlusIcon />
-            </button>
-          </div>
-          <div className="log-step">
-            <button aria-label="One rep less" onClick={() => change('reps', -1)}>
-              <MinusIcon />
-            </button>
-            <label className="log-val">
-              <NumField label="Reps" value={shown.reps} decimal={false} onChange={(n) => setTo('reps', n)} />
-              <small>reps</small>
-            </label>
-            <button aria-label="One rep more" onClick={() => change('reps', 1)}>
-              <PlusIcon />
-            </button>
-          </div>
-          <LogButton
-            set={shown}
-            rest={rest}
-            saving={saving}
-            onLog={() => {
-              setRest(null)
-              void logSet()
-            }}
-          />
-          <div className="log-links">
-            {rest && (
-              <button className="link-btn" onClick={() => setRest(null)}>
-                Skip rest
-              </button>
-            )}
-            <button className="link-btn" onClick={() => setTo('weight', -shown.weight || -20)}>
-              {shown.weight < 0 ? 'Normal kg' : 'Assisted (minus kg)'}
-            </button>
-            <button className="link-btn" onClick={() => setManual({ name: cur.row?.exercise ?? cur.item.ex, date: today })}>
-              Type sets by hand
-            </button>
-          </div>
-        </section>
-      ) : rows && allDone ? (
-        <section className="next-set done" aria-label="Session done">
-          <div className="next-set-top">
-            <span>Done for today</span>
-            <span>{setsToday} sets</span>
-          </div>
-          <span className="next-set-name">{split} is in the book</span>
-          <span className="next-set-last">Next time: {nextSplit}</span>
-        </section>
-      ) : null}
-
-      {rows && manual && (
-        <div ref={manualRef}>
-          <ManualPanel key={manual.n} rows={rows} names={names} start={manual} onClose={() => setManual(null)} onSave={saveManual} />
-        </div>
-      )}
-
-      {clock && (
-        <section className="glass workout-clock" aria-label="Workout clock">
-          <span className="clock-text">
-            <small>{clock.end !== null ? 'Workout done' : clock.pauseAt !== null ? 'Paused' : 'Workout'}</small>
-            <strong>{mmss(clockActive(clock, tick) / 1000)}</strong>
-            <small className="muted">
-              active
-              {clockPaused(clock, tick) >= 1000 ? ` · ${mmss(clockPaused(clock, tick) / 1000)} paused, not counted` : ''}
-            </small>
-          </span>
-          {clock.end === null ? (
-            <span className="clock-actions">
-              <button className="way" onClick={togglePause}>
-                {clock.pauseAt !== null ? 'Resume' : 'Pause'}
-              </button>
-              <button className="way" onClick={finishWorkout}>
-                Finish
-              </button>
-            </span>
-          ) : (
-            <span className="clock-actions">
-              <button className="way" onClick={resumeWorkout}>
-                Keep going
-              </button>
-            </span>
-          )}
-        </section>
-      )}
-
-      {rows && lastToday && !rest && (
-        <button className="link-btn undo-set" onClick={undoLast}>
-          Undo last set ({lastToday.row.exercise} {fmtKg(lastToday.set.weight)} × {lastToday.set.reps})
-        </button>
-      )}
-      {waiting > 0 && (
-        <p className="small muted undo-set" role="status" style={{ margin: 0 }}>
-          {waiting} {waiting === 1 ? 'change' : 'changes'} waiting to send
-        </p>
-      )}
-
-      {rows && (
-        <section className="glass card worked" aria-label="Worked today">
-          <div className="worked-head">
-            <h2 className="card-title">Worked today</h2>
-            <span className="small muted">{groupWords(worked.main) || 'Nothing yet'}</span>
-          </div>
+      {header}
+      {loading}
+      {rows && finished && clock && (
+        <section className="glass card" aria-label="Workout done">
+          <p className="eyebrow">{fullDate(today)}</p>
+          <h2 className="card-title">{split} done</h2>
           <BodyMap main={worked.main} helper={worked.helper} />
-          <div className="legend">
-            <span><i className="lg-main" /> Main</span>
-            <span><i className="lg-helper" /> Helper</span>
-            <span><i className="lg-rest" /> Rest</span>
+          <p className="detail center">
+            {count(setsToday + extras.reduce((t, x) => t + x.sets.length, 0), 'set')}, {minutes(clockActive(clock, tick))} active
+          </p>
+          <div className="card-foot">
+            <span className="small muted">Next time: {nextSplit}</span>
+            <button className="btn btn-out" onClick={resumeWorkout}>
+              Keep going
+            </button>
           </div>
         </section>
       )}
-
+      {rows && !finished && (
+        <section className="glass card" aria-label="Today's workout">
+          <p className="eyebrow">{fullDate(today)}</p>
+          <div className="card-line">
+            <h2 className="card-title">{split}</h2>
+            <button className="link-btn" aria-label="Change workout" aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
+              Change
+            </button>
+          </div>
+          {splitChips}
+          <BodyMap main={planned.main} helper={planned.helper} />
+          <p className="detail center">{count(plan.length, 'exercise')}</p>
+          <p className="small muted">{LIFTS[split].note}</p>
+          <button className="btn btn-tall" onClick={() => setStarted(true)}>
+            <PlayIcon />
+            {setsToday > 0 ? 'Continue workout' : 'Start workout'}
+          </button>
+        </section>
+      )}
+      {waitingNote}
+      {manualPanel}
       {rows && (
-        <section className="glass ex-list" aria-label={`${split} exercises`}>
-          {states.map((s, i) => (
-            <button
-              key={s.item.ex + i}
-              className={i === curIndex && !rest ? 'ex-row current' : 'ex-row'}
-              onClick={() => {
-                if (!s.complete) {
-                  setSelected(i)
-                  setEdit(null)
-                  setRest(null)
-                } else setManual({ name: s.row?.exercise ?? s.item.ex, date: today })
+        <section aria-label="Exercises">
+          <h2 className="list-title">Exercises</h2>
+          <ul className="list">
+            {finished
+              ? doneRows(doneItems(true))
+              : states.map((s) => (
+                  <li key={s.item.ex} className="list-row">
+                    <span className="list-main">
+                      <b>{s.item.ex}</b>
+                      {(s.done.length > 0 || s.last.length > 0) && <small>{s.done.length ? `Today ${setsLabel(s.done, s.item.ex)}` : `Last time ${setsLabel(s.last, s.item.ex)}`}</small>}
+                    </span>
+                    <span className="list-end">
+                      <small>{setsText(s.item.sets)}</small>
+                    </span>
+                  </li>
+                ))}
+            {!finished && doneRows(extraRows)}
+          </ul>
+          {!finished && addPanel}
+        </section>
+      )}
+      {kain && (
+        <details className="settings">
+          <summary className="list-row">
+            <b className="list-main">Walk, run or bike</b>
+            {moved > 0 && (
+              <span className="list-end">
+                <small>{moved} min today</small>
+              </span>
+            )}
+            <ChevronRightIcon />
+          </summary>
+          <div className="settings-body">
+            <Move
+              activity={kain.activity ?? []}
+              steps={kain.steps ?? {}}
+              today={today}
+              onToast={onToast}
+              onChange={(activity) => {
+                const next = { ...kain, activity }
+                setKain(next)
+                api.writeKain(next)
               }}
-            >
-              <span className={s.complete ? 'ex-dot done' : i === curIndex ? 'ex-dot now' : 'ex-dot'}>{s.complete && <CheckIcon />}</span>
-              <span className="ex-text">
-                <span className="food-name">{s.item.ex}</span>
-                <span className="food-sub">
-                  {s.done.length
-                    ? s.complete
-                      ? setsLabel(s.done)
-                      : `Set ${s.done.length + 1} of ${s.target.sets} · ${setsLabel(s.done)}`
-                    : `${i === curIndex ? `Set 1 of ${s.target.sets}` : s.item.sets.replace(' x ', ' × ')}${s.last.length ? ` · last ${setsLabel(s.last)}` : ''}`}
-                </span>
-              </span>
-            </button>
-          ))}
-          {extras.map((x) => (
-            <button key={x.id} className="ex-row" onClick={() => setManual({ name: x.exercise, date: today })}>
-              <span className="ex-dot done">
-                <CheckIcon />
-              </span>
-              <span className="ex-text">
-                <span className="food-name">{x.exercise}</span>
-                <span className="food-sub">Also today · {setsLabel(x.sets)}</span>
-              </span>
-            </button>
-          ))}
-        </section>
-      )}
-      {rows && adding === null && (
-        <button className="way manual-open" onClick={() => setAdding('')}>
-          <PlusIcon /> Add exercise to today
-        </button>
-      )}
-      {rows && adding !== null && (
-        <section className="glass card add-ex" aria-label="Add exercise to today">
-          <label className="field manual-full">
-            Add any exercise to today
-            <input
-              list="buhat-add-names"
-              value={adding}
-              autoFocus
-              placeholder="Assisted Pull-Up"
-              autoCapitalize="words"
-              enterKeyHint="done"
-              onChange={(e) => setAdding(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && addExercise(adding)}
             />
-            <datalist id="buhat-add-names">
-              {names.map((n) => (
-                <option key={n} value={n} />
-              ))}
-            </datalist>
-          </label>
-          <div className="clock-actions">
-            <button className="btn" disabled={!adding.trim()} onClick={() => addExercise(adding)}>
-              Add
-            </button>
-            <button className="link-btn" onClick={() => setAdding(null)}>
-              Cancel
-            </button>
           </div>
-        </section>
-      )}
-      {top}
-      {rows && !manual && (
-        <button
-          className="way manual-open"
-          onClick={() => {
-            setManual({ name: '', date: today })
-            window.setTimeout(() => manualRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
-          }}
-        >
-          <PlusIcon /> Log by hand
-        </button>
-      )}
-      {rows && days.length > 0 && (
-        <section className="glass card history" aria-label="Past workouts">
-          <h2 className="card-title">Past workouts</h2>
-          {days.slice(0, historyCount).map((d) => (
-            <div key={d.date} className="history-day">
-              <button className="ex-row history-head" aria-expanded={openDay === d.date} onClick={() => setOpenDay((o) => (o === d.date ? null : d.date))}>
-                <span className="ex-text">
-                  <span className="food-name">{fullDate(d.date)}</span>
-                  <span className="food-sub">
-                    {d.splits.join(' + ') || 'Workout'} · {d.rows.length} {d.rows.length === 1 ? "exercise" : "exercises"} · {d.sets} sets
-                    {times[d.date] ? ` · ${minutes(times[d.date].active)} active` : ''}
-                  </span>
-                </span>
-                <span className="history-caret">{openDay === d.date ? '−' : '+'}</span>
-              </button>
-              {openDay === d.date && (
-                <ul className="history-list">
-                  {d.rows.map((x) => (
-                    <li key={x.id}>
-                      <button
-                        className="history-ex"
-                        onClick={() => {
-                          setManual({ name: x.exercise, date: d.date })
-                          window.setTimeout(() => manualRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
-                        }}
-                      >
-                        <span className="food-name">{x.exercise}</span>
-                        <span className="food-sub history-sets">
-                          {x.sets.map((st, k) => (
-                            <span key={k} className="set-cell">
-                              <span>
-                                {fmtKg(st.weight)} × {st.reps}
-                              </span>
-                              {setTimeOf(st) && <small className="set-time">{setTimeOf(st)}</small>}
-                            </span>
-                          ))}
-                          {x.sets.some((st) => st.weight < 0) && <span>(assisted)</span>}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          ))}
-          {days.length > historyCount && (
-            <button className="link-btn" onClick={() => setHistoryCount((n) => n + 14)}>
-              Show older workouts
-            </button>
-          )}
-        </section>
+        </details>
       )}
       {footer}
     </>

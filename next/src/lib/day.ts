@@ -196,6 +196,11 @@ export function usualFoods(history: FoodLog[], slot: SlotId | null, today: strin
   return out.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, limit)
 }
 
+// The meal he usually has here: the foods he logged on at least half of the days he ate it.
+export function usualMeal(usual: Usual[], days: number): Usual[] {
+  return usual.filter((u) => u.count * 2 >= days)
+}
+
 // ---------- Formatting ----------
 
 export const fmt = (n: number) => Math.round(n).toLocaleString('en-GB')

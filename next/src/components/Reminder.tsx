@@ -44,17 +44,9 @@ export function Reminder() {
       {(state === 'off' || state === 'on') && (
         <>
           <p className="small muted">{state === 'on' ? 'On. ' : ''}Nudges come near your usual meal and gym times, only when nothing is logged yet.</p>
-          <div className="reminder-row">
-            {state === 'on' ? (
-              <button className="btn btn-quiet" disabled={busy} onClick={turnOff}>
-                Turn off
-              </button>
-            ) : (
-              <button className="btn" disabled={busy} onClick={() => void turnOn()}>
-                Turn on
-              </button>
-            )}
-          </div>
+          <button className="btn btn-out" disabled={busy} onClick={() => void (state === 'on' ? turnOff() : turnOn())}>
+            {state === 'on' ? 'Turn off' : 'Turn on'}
+          </button>
         </>
       )}
       {note && <p className="small muted">{note}</p>}

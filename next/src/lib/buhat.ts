@@ -26,36 +26,41 @@ export function restGaps(sets: WSet[]): (number | null)[] {
 export type WorkoutRow = { id: string; date: string; time: string; split: string; exercise: string; sets: WSet[] }
 
 export type SplitName = 'Full Body' | 'Upper' | 'Lower' | 'Push' | 'Pull'
-export type GuideItem = { ex: string; alt?: string[]; sets: string; cue: string }
+export type GuideItem = { ex: string; alt?: string[]; sets: string; cue: string; rest?: number } // rest in seconds; 0 = go straight to the next exercise and back
 
 // Assisted machines: weight is typed as minus kg (the help), e.g. -20 kg. Less help = stronger.
 export const isAssisted = (name: string) => /assist/i.test(name)
+// Held for time: `reps` are seconds. Bodyweight: starts at 0 kg.
+export const isTimed = (name: string) => /plank|hold/i.test(name)
+export const isBodyweight = (name: string) => isTimed(name) || /^pull[- ]?up/i.test(name)
 
-// Nippard block 2, Full Body / Upper / Lower, from 2 Nov 2026. Copied from the old app's
-// WORKOUT_GUIDE (app.js); source of truth is Nippard/02_TRAINING/CURRENT BLOCK.md.
-// Update all three together.
+// Full Body, Upper, Lower: the January 2027 workouts (Edwin, 26 Dec 2026), from Nippard's
+// LIFTS.json. Names stay the ones in his history, so his last weights and bests carry on.
+// buhat.test.ts fails when sets, rest or cues differ from lifts.json.
+export const PLAN_START = '2027-01-05'
 export const GUIDE: Record<SplitName, GuideItem[]> = {
   'Full Body': [
-    { ex: 'Leg Press', sets: '3 x 8-10', cue: 'Legs first, every Full Body day' },
-    { ex: 'Low-Incline DB Press', alt: ['DB Bench Press'], sets: '3 x 8-10', cue: 'Bench at 30 degrees' },
-    { ex: 'One-Arm Lat Pulldown', alt: ['One-Arm Lat Pulldown Machine'], sets: '3 x 10-12 /side', cue: '' },
-    { ex: 'Cable Fly', sets: '2 x 12-15', cue: 'Pair A: fly, then the lateral raise, rest 60-90 s' },
-    { ex: 'Single-Arm Cable Lateral Raise', sets: '2 x 12-15 /side', cue: 'Pair B with the fly, stay strict' },
-    { ex: 'Seated Leg Curl', sets: '2 x 12-15', cue: 'Seated, never lying' },
+    { ex: 'Pull-Up', sets: '2 x 1', rest: 90, cue: '8 Jan 2 x 1, 15 Jan 3 x 1, then 3 x 2. First, when fresh. Not clean? Stop' },
+    { ex: 'Assisted Pull-Up', alt: ['Assisted Pull Up', 'Assisted Pullup'], sets: '2 x 6-8', rest: 120, cue: 'Help: 32 kg, then 27, 27, 23 on 31 Jan' },
+    { ex: 'Low-Incline DB Press', alt: ['DB Bench Press'], sets: '3 x 8-10', rest: 120, cue: '30 degrees. Week 1: 15 kg each hand, then 17.5, then 20' },
+    { ex: 'Leg Press', sets: '2 x 10', rest: 120, cue: 'Week 1: 100 kg, then 115, then 130' },
+    { ex: 'Seated Leg Curl', sets: '2 x 12', rest: 90, cue: 'Week 1: 32 kg, then 39, then 45' },
+    { ex: 'Cable Fly', sets: '2 x 12', rest: 0, cue: 'Week 1: 7 kg, then 9, then 11' },
+    { ex: 'Single-Arm Cable Lateral Raise', sets: '2 x 12 /side', rest: 60, cue: 'Week 1: 3.5 kg, then 4.5' },
   ],
   Upper: [
-    { ex: 'Barbell Bench Press', sets: '3 x 8', cue: '40 kg, 2 reps short of failure, stop at any back pain' },
-    { ex: 'Seated Cable Row', alt: ['Seated Pulley'], sets: '3 x 10-12', cue: '' },
-    { ex: 'Single-Arm Cable Lateral Raise', sets: '2 x 12-15 /side', cue: 'Stay strict' },
-    { ex: 'Overhead Cable Tricep Extension', alt: ['Tricep Extension'], sets: '2 x 10-12', cue: 'Pair A: triceps, then the curl, rest 60-90 s' },
-    { ex: 'Cable Curl', alt: ['Cable curls'], sets: '2 x 10-12', cue: 'Pair B with the triceps' },
+    { ex: 'Barbell Bench Press', sets: '3 x 8', rest: 150, cue: 'Safety bars on. Any back pain: stop. Week 1: 40 kg, then 45, then 50' },
+    { ex: 'Seated Cable Row', alt: ['Seated Pulley'], sets: '3 x 10', rest: 120, cue: 'Week 1: 39 kg, then 45' },
+    { ex: 'Single-Arm Cable Lateral Raise', sets: '2 x 12 /side', rest: 60, cue: 'Week 1: 3.5 kg, then 4.5' },
+    { ex: 'Overhead Cable Tricep Extension', alt: ['Tricep Extension'], sets: '2 x 10-12', rest: 0, cue: 'Week 1: 13.5 kg, then 16, then 18' },
+    { ex: 'Cable Curl', alt: ['Cable curls'], sets: '2 x 10-12', rest: 60, cue: 'Week 1: 5 kg, then 6.8' },
   ],
   Lower: [
-    { ex: 'Leg Press', sets: '3 x 10-12', cue: '' },
-    { ex: 'Leg Extension', sets: '3 x 12-15', cue: 'Recline the seat. Pair A: extension, then the curl' },
-    { ex: 'Seated Leg Curl', sets: '3 x 12-15', cue: 'Pair B with the extension, seated never lying' },
-    { ex: 'Standing Calf Raise', sets: '3 x 15-20', cue: 'Pause at the bottom. Pair A: calves, then abduction' },
-    { ex: 'Hip Abduction', alt: ['Abduction'], sets: '2 x 12-15', cue: 'Pair B with the calves' },
+    { ex: 'Leg Press', sets: '3 x 10', rest: 120, cue: 'Week 1: 100 kg, then 115, then 130. No knee pain' },
+    { ex: 'Leg Extension', sets: '3 x 12', rest: 0, cue: 'Lean the seat back. Week 1: 25 kg, then 32' },
+    { ex: 'Seated Leg Curl', sets: '3 x 12', rest: 90, cue: 'Week 1: 32 kg, then 39, then 45' },
+    { ex: 'Standing Calf Raise', sets: '3 x 15', rest: 0, cue: 'Week 1: 60 kg, then 75, then 90' },
+    { ex: 'Plank', sets: '2 x 30-45 sec', rest: 60, cue: 'Straight line, keep breathing' },
   ],
   // Push and Pull (Edwin, 1 Dec 2026): picked by hand, outside the Full Body / Upper / Lower
   // rotation. Exercises from his own PPL logs (CURRENT BLOCK.md, 10 Oct table), sized to the
@@ -120,10 +125,15 @@ export function rotationNext(rows: WorkoutRow[], today: string, includeToday = f
 // count as stronger: -20 kg x 10 beats -20 kg x 8, and -15 kg beats -20 kg.
 export const e1rm = (s: WSet) => (s.weight >= 0 ? s.weight * (1 + s.reps / 30) : s.weight / (1 + s.reps / 30))
 
-export function setsLabel(sets: WSet[]): string {
+const load = (s: WSet) => (s.weight ? `${fmtKg(s.weight)} × ` : '')
+const unit = (s: WSet, name: string) => (isTimed(name) ? ' sec' : s.weight ? '' : s.reps === 1 ? ' rep' : ' reps')
+export const setLabel = (s: WSet, name: string) => `${load(s)}${s.reps}${unit(s, name)}`
+
+export function setsLabel(sets: WSet[], name = ''): string {
   if (!sets.length) return ''
-  const w = sets.every((s) => s.weight === sets[0].weight)
-  const txt = w ? `${fmtKg(sets[0].weight)} × ${sets.map((s) => s.reps).join(', ')}` : sets.map((s) => `${fmtKg(s.weight)} × ${s.reps}`).join(', ')
+  const last = sets[sets.length - 1]
+  const w = sets.every((s) => s.weight === last.weight)
+  const txt = w ? `${load(last)}${sets.map((s) => s.reps).join(', ')}${unit(last, name)}` : sets.map((s) => setLabel(s, name)).join(', ')
   return sets.some((s) => s.weight < 0) ? `${txt} (assisted)` : txt
 }
 
@@ -176,6 +186,9 @@ export function exerciseState(item: GuideItem, rows: WorkoutRow[], today: string
   const lastRow = (split ? past.filter((r) => r.split === split).at(-1) : undefined) ?? past.at(-1)
   const last = lastRow?.sets ?? []
   const complete = done.length >= target.sets
+  const cueKg = Number(item.cue.match(/(\d+(?:\.\d+)?)\s*kg/)?.[1] ?? 0)
+  // After the winter break the plan starts lighter than his last sets of December.
+  const restart = cueKg > 0 && today >= PLAN_START && !!lastRow && lastRow.date < PLAN_START
   let next: WSet | null = null
   let nudge = ''
   if (!complete) {
@@ -183,9 +196,9 @@ export function exerciseState(item: GuideItem, rows: WorkoutRow[], today: string
     if (done.length) {
       next = { ...done[done.length - 1] }
       nudge = 'Same as your last set'
-    } else if (last.length) {
+    } else if (last.length && !restart) {
       const allTop = last.length >= target.sets && last.slice(0, target.sets).every((s) => s.reps >= target.hi)
-      if (allTop) {
+      if (allTop && last[0].weight !== 0) {
         const step = Math.abs(last[0].weight) >= 40 ? 5 : 2.5
         // Assisted: less help, never past zero.
         next = { weight: last[0].weight < 0 ? Math.min(0, last[0].weight + step) : last[0].weight + step, reps: target.lo }
@@ -195,10 +208,9 @@ export function exerciseState(item: GuideItem, rows: WorkoutRow[], today: string
         nudge = 'Same as last time. Beat it by one rep if you can'
       }
     } else {
-      const cueKg = item.cue.match(/(\d+(?:\.\d+)?)\s*kg/)
       const assisted = isAssisted(item.ex)
-      next = { weight: assisted ? -20 : cueKg ? Number(cueKg[1]) : 20, reps: target.lo }
-      nudge = assisted ? 'First time: set the help as minus kg' : cueKg ? 'Weight from the plan' : 'First time: pick a weight you can do cleanly'
+      next = { weight: assisted ? -(cueKg || 20) : cueKg || (isBodyweight(item.ex) ? 0 : 20), reps: target.lo }
+      nudge = cueKg ? 'Weight from the plan' : assisted ? 'First time: set the help as minus kg' : next.weight ? 'First time: pick a weight you can do cleanly' : 'No weight needed'
     }
   }
   return { item, target, row, done, last, complete, next, nudge }
@@ -232,8 +244,8 @@ export function bestCount(rows: WorkoutRow[]): number {
   return n
 }
 
-export function restSeconds(t: Target): number {
-  return t.lo >= 12 ? 90 : 135
+export function restSeconds(t: Target, item?: GuideItem): number {
+  return item?.rest ?? (t.lo >= 12 ? 90 : 135)
 }
 
 // ---------- Muscles ----------

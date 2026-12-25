@@ -1,0 +1,306 @@
+{
+ "next": "Lower",
+ "lifts": {
+  "Push": {
+   "note": "Starts in February, not in January. Short version: first 2 exercises, 2 sets.",
+   "exercises": [
+    {
+     "ex": "Low-incline dumbbell press",
+     "alt": "Machine chest press",
+     "sets": "3 x 8-10",
+     "rest": "2 min",
+     "cue": "Bench at 30 degrees. Slow at the bottom"
+    },
+    {
+     "ex": "Cable lateral raise, one arm",
+     "alt": "Dumbbell lateral raise",
+     "sets": "3 x 12-15 each",
+     "rest": "60 sec",
+     "cue": "Light and smooth, no swing"
+    },
+    {
+     "ex": "Seated dumbbell shoulder press",
+     "alt": "Machine shoulder press",
+     "sets": "2 x 8-10",
+     "rest": "2 min",
+     "cue": "Back on the pad. Stop at any back pain"
+    },
+    {
+     "ex": "Cable fly",
+     "alt": "Low-incline dumbbell press, lighter",
+     "sets": "2 x 12-15",
+     "rest": "none, go to triceps",
+     "cue": "Feel the stretch. No pec deck"
+    },
+    {
+     "ex": "Overhead cable triceps",
+     "alt": "Overhead dumbbell triceps",
+     "sets": "2 x 10-12",
+     "rest": "90 sec",
+     "cue": "Keep the arms overhead"
+    }
+   ]
+  },
+  "Pull": {
+   "note": "Starts in February, not in January. Short version: first 2 exercises, 2 sets.",
+   "exercises": [
+    {
+     "ex": "Assisted pull-up",
+     "alt": "One-arm lat pulldown",
+     "sets": "3 x 6-8",
+     "rest": "2 min",
+     "cue": "Full hang to chin over the bar"
+    },
+    {
+     "ex": "Seated cable row",
+     "alt": "Chest-supported row, light",
+     "sets": "3 x 10",
+     "rest": "2 min",
+     "cue": "Chest tall, no leaning back"
+    },
+    {
+     "ex": "Face pull",
+     "alt": "Light dumbbell rear raise",
+     "sets": "2 x 15",
+     "rest": "none, go to curls",
+     "cue": "Pull to the eyes, elbows high"
+    },
+    {
+     "ex": "Hammer curl",
+     "alt": "Cable curl",
+     "sets": "3 x 10-12",
+     "rest": "60 sec",
+     "cue": "Elbows stay still"
+    },
+    {
+     "ex": "Superman hold",
+     "alt": "Plank, 20 sec",
+     "sets": "2 x 20 sec",
+     "rest": "60 sec",
+     "cue": "Small lift, no pain"
+    }
+   ]
+  },
+  "Legs": {
+   "note": "Starts in March, not in January. Short version: leg press and leg curl, 2 sets.",
+   "exercises": [
+    {
+     "ex": "Leg press",
+     "alt": "Goblet squat, heels raised",
+     "sets": "3 x 8-10",
+     "rest": "2 min",
+     "cue": "Stop at any knee pain. No hack squat"
+    },
+    {
+     "ex": "Dumbbell Romanian deadlift",
+     "alt": "Seated leg curl",
+     "sets": "2 x 10-12",
+     "rest": "2 min",
+     "cue": "Start 12 kg each hand. Flat back"
+    },
+    {
+     "ex": "Leg extension",
+     "alt": "",
+     "sets": "2 x 12-15",
+     "rest": "none, go to leg curl",
+     "cue": "Lean the seat back"
+    },
+    {
+     "ex": "Seated leg curl",
+     "alt": "Lying leg curl",
+     "sets": "2 x 12-15",
+     "rest": "90 sec",
+     "cue": "Slow on the way back"
+    },
+    {
+     "ex": "Calf raise",
+     "alt": "Calf press on the leg press",
+     "sets": "3 x 15-20",
+     "rest": "60 sec",
+     "cue": "Pause at the bottom"
+    }
+   ]
+  },
+  "Full Body": {
+   "note": "Week 1 (5 to 10 Jan): 2 sets of everything. Pull-ups: see the cues. Short version: assisted pull-up, dumbbell press, leg press, 2 sets each.",
+   "exercises": [
+    {
+     "ex": "Real pull-up, no help",
+     "alt": "",
+     "sets": "8 Jan 2 x 1, 15 Jan 3 x 1, then 3 x 2",
+     "rest": "90 sec",
+     "cue": "First, when fresh. Not clean? Stop"
+    },
+    {
+     "ex": "Assisted pull-up",
+     "alt": "One-arm lat pulldown",
+     "sets": "2 x 6-8 (8 Jan: 1 set)",
+     "rest": "2 min",
+     "cue": "Help: 32 kg, then 27, 27, 23 on 31 Jan"
+    },
+    {
+     "ex": "Low-incline dumbbell press",
+     "alt": "Machine chest press",
+     "sets": "3 x 8-10",
+     "rest": "2 min",
+     "cue": "30 degrees. Week 1: 15 kg each hand, then 17.5, then 20"
+    },
+    {
+     "ex": "Leg press",
+     "alt": "Goblet squat, heels raised",
+     "sets": "2 x 10",
+     "rest": "2 min",
+     "cue": "Week 1: 100 kg, then 115, then 130"
+    },
+    {
+     "ex": "Seated leg curl",
+     "alt": "Lying leg curl",
+     "sets": "2 x 12",
+     "rest": "90 sec",
+     "cue": "Week 1: 32 kg, then 39, then 45"
+    },
+    {
+     "ex": "Cable fly",
+     "alt": "Low-incline dumbbell press, lighter",
+     "sets": "2 x 12",
+     "rest": "none, go to lateral raise",
+     "cue": "Week 1: 7 kg, then 9, then 11"
+    },
+    {
+     "ex": "Cable lateral raise, one arm",
+     "alt": "Dumbbell lateral raise",
+     "sets": "2 x 12 each",
+     "rest": "60 sec",
+     "cue": "Week 1: 3.5 kg, then 4.5"
+    }
+   ]
+  },
+  "Lower": {
+   "note": "Week 1 (5 to 10 Jan): 2 sets of everything. 26 Jan: 2 sets too. Short version: leg press 2 x 10, leg curl 2 x 12, calf raise 1 x 15.",
+   "exercises": [
+    {
+     "ex": "Leg press",
+     "alt": "Goblet squat, heels raised",
+     "sets": "3 x 10",
+     "rest": "2 min",
+     "cue": "Week 1: 100 kg, then 115, then 130. No knee pain"
+    },
+    {
+     "ex": "Leg extension",
+     "alt": "",
+     "sets": "3 x 12",
+     "rest": "none, go to leg curl",
+     "cue": "Lean the seat back. Week 1: 25 kg, then 32"
+    },
+    {
+     "ex": "Seated leg curl",
+     "alt": "Lying leg curl",
+     "sets": "3 x 12",
+     "rest": "90 sec",
+     "cue": "Week 1: 32 kg, then 39, then 45"
+    },
+    {
+     "ex": "Standing calf raise",
+     "alt": "Calf press on the leg press",
+     "sets": "3 x 15",
+     "rest": "none, go to plank",
+     "cue": "Week 1: 60 kg, then 75, then 90"
+    },
+    {
+     "ex": "Plank",
+     "alt": "Superman hold, 20 sec",
+     "sets": "2 x 30-45 sec",
+     "rest": "60 sec",
+     "cue": "Straight line, keep breathing"
+    }
+   ]
+  },
+  "Upper": {
+   "note": "Week 1 (5 to 10 Jan): 2 sets of everything. 17 Jan: 2 sets too. Short version: bench 2 x 8, row 2 x 10, lateral raise 1 x 12.",
+   "exercises": [
+    {
+     "ex": "Barbell bench press",
+     "alt": "Low-incline dumbbell press",
+     "sets": "3 x 8",
+     "rest": "2 to 3 min",
+     "cue": "Safety bars on. Any back pain: stop. Week 1: 40 kg, then 45, then 50"
+    },
+    {
+     "ex": "Seated cable row",
+     "alt": "Chest-supported row, light",
+     "sets": "3 x 10",
+     "rest": "2 min",
+     "cue": "Week 1: 39 kg, then 45"
+    },
+    {
+     "ex": "Cable lateral raise, one arm",
+     "alt": "Dumbbell lateral raise",
+     "sets": "2 x 12 each",
+     "rest": "60 sec",
+     "cue": "Week 1: 3.5 kg, then 4.5"
+    },
+    {
+     "ex": "Overhead cable triceps",
+     "alt": "Overhead dumbbell triceps",
+     "sets": "2 x 10-12",
+     "rest": "none, go to curls",
+     "cue": "Week 1: 13.5 kg, then 16, then 18"
+    },
+    {
+     "ex": "Cable curl",
+     "alt": "Hammer curl",
+     "sets": "2 x 10-12",
+     "rest": "60 sec",
+     "cue": "Week 1: 5 kg, then 6.8"
+    }
+   ]
+  },
+  "Calisthenics": {
+   "note": "Extra, not in the January calendar. Only for a lift day when you cannot get to the gym. About 30 min.",
+   "exercises": [
+    {
+     "ex": "Pull-up",
+     "alt": "Low-bar row, feet on the floor",
+     "sets": "3 x 1-2",
+     "rest": "90 sec",
+     "cue": "Clean reps only. Your best is 3"
+    },
+    {
+     "ex": "Push-up",
+     "alt": "Hands on a chair or table",
+     "sets": "3 x 6-9",
+     "rest": "90 sec",
+     "cue": "Stop 3 before your limit"
+    },
+    {
+     "ex": "Squat to a chair",
+     "alt": "",
+     "sets": "3 x 12",
+     "rest": "60 sec",
+     "cue": "Slow down. Stop at any knee pain"
+    },
+    {
+     "ex": "Glute bridge",
+     "alt": "",
+     "sets": "2 x 12",
+     "rest": "60 sec",
+     "cue": "Squeeze 2 sec at the top"
+    },
+    {
+     "ex": "Calf raise on a step",
+     "alt": "Calf raise on the floor",
+     "sets": "2 x 15",
+     "rest": "60 sec",
+     "cue": "Pause at the bottom. Stop at any foot pain"
+    },
+    {
+     "ex": "Plank",
+     "alt": "Superman hold, 20 sec",
+     "sets": "2 x 30-45 sec",
+     "rest": "60 sec",
+     "cue": "Straight line, keep breathing"
+    }
+   ]
+  }
+ }
+}

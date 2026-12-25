@@ -10,17 +10,16 @@ import {
   localTime,
   meals,
   nextCard,
-  percent,
   totals,
   usualFoods,
+  usualMeal,
   week,
   type FoodLog,
   type Usual,
-  type WeekDot,
 } from '../lib/day'
 import { HISTORY_DAYS, type KainData } from '../lib/food'
 import { gain as gainOf, rewards as rewardsFrom, summarise, withOneStreak, type Gain, type MoveDay } from '../lib/rewards'
-import { JustLogged, Milestone, StreakSheet } from './Rewards'
+import { Bar, JustLogged, Milestone, StreakSheet } from './Rewards'
 import type { saveMeal } from '../lib/capture'
 import { saveOnce } from '../lib/save-once'
 import { storedUser, userKey } from '../lib/user-store'
@@ -28,20 +27,13 @@ import type { CaptureMode } from './Capture'
 // The capture screen (photo, voice, scanner, search) loads on first use; the service worker
 // precaches it, so it opens offline too.
 const Capture = lazy(() => import('./Capture').then((m) => ({ default: m.Capture })))
-import {
-  BarcodeIcon,
-  CameraIcon,
-  CheckIcon,
-  ChevronRightIcon,
-  FlameIcon,
-  MicIcon,
-  PlusIcon,
-  SearchIcon,
-} from './Icons'
+import { CameraIcon, CheckIcon, ClockIcon, FlameIcon } from './Icons'
+
+const shortName = (name: string) => name.split(',')[0]
 
 export type KainApi = {
   load: (today: string) => Promise<KainData>
-  logAgain: (template: FoodLog, today: string, id: string) => Promise<FoodLog>
+  logAgain: (template: FoodLog, today: string, id: string, time?: string) => Promise<FoodLog>
   deleteLog: (id: string) => Promise<void>
   readCache: () => KainData | null
   writeCache: (data: KainData) => void
@@ -101,56 +93,6 @@ type Props = {
   footer?: ReactNode
   onToast: (text: string, action?: ToastAction) => void
   plusSignal: number // goes up each time the + in the tab bar is tapped
-}
-
-function todayLabel(date = new Date()): string {
-  const weekday = date.toLocaleDateString('en-GB', { weekday: 'long' })
-  const dayMonth = date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-  return `${weekday}, ${dayMonth}`
-}
-
-// ---------- Pieces ----------
-
-function Ring({ value, done }: { value: number; done: boolean }) {
-  const r = 22.5
-  const c = 2 * Math.PI * r
-  const shown = Math.min(Math.max(value, 0), 100)
-  return (
-    <div className="ring" aria-hidden="true">
-      <svg viewBox="0 0 52 52">
-        <circle className="ring-track" cx="26" cy="26" r={r} />
-        <circle
-          className={done ? 'ring-arc ring-done' : 'ring-arc'}
-          cx="26"
-          cy="26"
-          r={r}
-          strokeDasharray={`${(shown / 100) * c} ${c}`}
-        />
-      </svg>
-      <span className="ring-label">{value}%</span>
-    </div>
-  )
-}
-
-function Dot({ dot }: { dot: WeekDot }) {
-  return (
-    <div className={`dot dot-${dot.state}${dot.isToday ? ' is-today' : ''}`}>
-      <span className="dot-mark">{dot.state === 'done' && <CheckIcon />}</span>
-      <span className="dot-letter">{dot.letter}</span>
-    </div>
-  )
-}
-
-function UsualChip({ item, onTap }: { item: Usual; onTap: (u: Usual) => void }) {
-  return (
-    <button className="usual-chip" onClick={() => onTap(item)} aria-label={`Log ${item.name}, ${gramsLabel(item.grams)}`}>
-      <span className="usual-name">{item.name}</span>
-      <span className="usual-grams">{gramsLabel(item.grams)}</span>
-      <span className="usual-plus">
-        <PlusIcon />
-      </span>
-    </button>
-  )
 }
 
 // ---------- Screen ----------
@@ -307,68 +249,54 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
     }
   }, [data, today, now])
 
-  // One tap: the row shows at once, the save runs behind it, Undo removes it again.
-  async function tapUsual(u: Usual) {
+  // One tap: the rows show at once, the saves run behind them, Undo removes them again.
+  // Each food is saved on its own, so one failed save never loses the others.
+  async function logUsual(list: Usual[], time?: string) {
     if (!data) return
-    const tempId = `temp-${Date.now()}`
-    const temp: FoodLog = { ...u.template, id: tempId, date: today, time: localTime() }
-    setData((d) => d && { ...d, history: [...d.history, temp] })
-    try {
-      const saved = await saveOnce(
-        `${today}|${u.key}`,
-        (id) => data.history.some((l) => l.id === id),
-        (id) => api.logAgain(u.template, today, id),
-      )
-      const before = rewardsOf({ ...data }, today)
-      const next = { ...data, history: [...data.history, saved] }
-      const after = rewardsOf(next, today)
-      setData((d) => {
-        if (!d) return d
-        const n = { ...d, history: d.history.map((l) => (l.id === tempId ? saved : l)) }
-        api.writeCache(n)
-        return n
-      })
-      const g = gainOf(before, after)
-      if (g.milestone && firstTime(g.milestone, today)) setSheet({ kind: 'milestone', days: g.milestone, freezeEarned: g.freezeEarned })
-      const extra = [g.xp ? `+${g.xp} XP` : '', g.dayNowSafe && g.streak ? `Day ${g.streak} is safe` : ''].filter(Boolean).join(' · ')
-      onToast(`${u.name} ${gramsLabel(u.grams)} logged${extra ? ' · ' + extra : ''}`, {
-        label: 'Undo',
-        run: async () => {
-          setData((d) => d && { ...d, history: d.history.filter((l) => l.id !== saved.id) })
-          try {
-            await api.deleteLog(saved.id)
-          } catch {
-            onToast('Could not undo. Check your connection.')
-            void refresh()
-          }
-        },
-      })
-    } catch {
-      setData((d) => d && { ...d, history: d.history.filter((l) => l.id !== tempId) })
-      onToast('Not saved. Check your connection and tap again.')
-    }
+    setCapture(null)
+    const stamp = Date.now()
+    const temps = list.map((u, i): FoodLog => ({ ...u.template, id: `temp-${stamp}-${i}`, date: today, time: time ?? localTime() }))
+    const tempIds = new Set(temps.map((t) => t.id))
+    setData((d) => d && { ...d, history: [...d.history, ...temps] })
+    const done = await Promise.allSettled(
+      list.map((u) =>
+        saveOnce(
+          `${today}|${u.key}`,
+          (id) => data.history.some((l) => l.id === id),
+          (id) => api.logAgain(u.template, today, id, time),
+        ),
+      ),
+    )
+    const rows = done.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
+    const lost = list.filter((_, i) => done[i].status === 'rejected')
+    setData((d) => {
+      if (!d) return d
+      const n = { ...d, history: [...d.history.filter((l) => !tempIds.has(l.id)), ...rows] }
+      if (rows.length) api.writeCache(n)
+      return n
+    })
+    if (!rows.length) return onToast('Not saved. Check your connection and tap again.')
+    const g = gainOf(rewardsOf(data, today), rewardsOf({ ...data, history: [...data.history, ...rows] }, today))
+    if (g.milestone && firstTime(g.milestone, today)) setSheet({ kind: 'milestone', days: g.milestone, freezeEarned: g.freezeEarned })
+    const names = rows.map((r) => shortName(r.name)).join(', ')
+    onToast(
+      lost.length ? `Saved ${names}. Not saved: ${lost.map((u) => shortName(u.name)).join(', ')}` : `${names} logged${g.xp ? ` · +${g.xp} XP` : ''}`,
+      { label: 'Undo', run: () => void undoRows(rows) },
+    )
   }
 
   const header = (
     <header className="header">
-      <div>
-        <p className="header-date">{todayLabel(now)}</p>
-        <h1 className="header-title">Kain</h1>
-      </div>
+      <h1 className="header-title">Kain</h1>
       {view && (
-        <div className="header-pills">
-          <button
-            className={view.streak > 0 ? 'pill pill-reward' : 'pill'}
-            aria-label={`${view.streak} day streak. Open streak`}
-            onClick={() => setSheet({ kind: 'streak' })}
-          >
-            <FlameIcon />
-            {view.streak}
-          </button>
-          <button className="pill" aria-label={`Level ${view.rewards.level.level}`} onClick={() => setSheet({ kind: 'streak' })}>
-            Lv {view.rewards.level.level}
-          </button>
-        </div>
+        <button
+          className={view.streak > 0 ? 'pill pill-reward' : 'pill'}
+          aria-label={`${view.streak} day streak. Open streak`}
+          onClick={() => setSheet({ kind: 'streak' })}
+        >
+          <FlameIcon />
+          {view.streak}
+        </button>
       )}
     </header>
   )
@@ -388,9 +316,9 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
   const kcalTarget = data.targets?.kcal ?? 0
   const proteinTarget = data.targets?.protein ?? 0
   const kcalLeft = kcalTarget - view.eaten.kcal
-  const kcalPct = percent(view.eaten.kcal, kcalTarget)
-  const proteinPct = percent(view.eaten.protein, proteinTarget)
-  const n = view.streak
+  const next = view.hist.find((h) => h.id === view.card.slot)
+  const usual = next ? usualMeal(view.usual, next.days) : []
+  const early = next && next.id !== slotOf(localTime(now)) // logged ahead of its own time of day
 
   return (
     <>
@@ -412,122 +340,79 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
           if (file) setCapture({ mode: 'photo', file })
         }}
       />
-      <button className="next-card" onClick={openCamera}>
-        <span className="next-icon">
-          <CameraIcon />
-        </span>
-        <span className="next-text">
-          <span className="next-title">{view.card.title}</span>
-          <span className="next-detail">{view.card.detail}</span>
-        </span>
-        <ChevronRightIcon className="next-chev" />
-      </button>
-
-      <div className="tiles">
-        <section className="glass tile" aria-label="Calories">
-          <Ring value={kcalPct} done={false} />
-          <div className="tile-text">
-            <span className="tile-label">Calories</span>
-            {kcalTarget > 0 ? (
-              <>
-                <span className="number">{fmt(Math.abs(kcalLeft))}</span>
-                <span className="tile-sub">
-                  {kcalLeft >= 0 ? 'left of' : 'over'} {fmt(kcalTarget)}
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="number">{fmt(view.eaten.kcal)}</span>
-                <span className="tile-sub">eaten, no target set</span>
-              </>
-            )}
-          </div>
-        </section>
-        <section className="glass tile" aria-label="Protein">
-          <Ring value={proteinPct} done={proteinTarget > 0 && proteinPct >= 100} />
-          <div className="tile-text">
-            <span className="tile-label">Protein</span>
-            <span className="number">{gramsLabel(Math.round(view.eaten.protein))}</span>
-            <span className="tile-sub">{proteinTarget > 0 ? `of ${gramsLabel(proteinTarget)}` : 'no target set'}</span>
-          </div>
-        </section>
-      </div>
-
-      <section className="glass week" aria-label="This week">
-        <div className="week-text">
-          <span className="week-title">{n > 0 ? `${n} ${n === 1 ? 'day' : 'days'} in a row` : 'Start a streak'}</span>
-          <span className="tile-sub">
-            {n === 0
-              ? 'Log one meal today to start'
-              : view.loggedToday
-                ? 'Today counts'
-                : `Log today to make it ${n + 1}`}
+      <section aria-label="Today">
+        <p className="lead-number">{fmt(kcalTarget > 0 ? Math.abs(kcalLeft) : view.eaten.kcal)}</p>
+        <p className="lead-label">{kcalTarget > 0 ? (kcalLeft >= 0 ? 'kcal left today' : 'kcal over today') : 'kcal eaten today'}</p>
+        {kcalTarget > 0 && (
+          <>
+            <div className="bar-row">
+              <span>Calories</span>
+              <span className="muted">
+                {fmt(view.eaten.kcal)} of {fmt(kcalTarget)}
+              </span>
+            </div>
+            <Bar value={view.eaten.kcal} target={kcalTarget} />
+          </>
+        )}
+        <div className="bar-row">
+          <span>Protein</span>
+          <span className="muted">
+            {fmt(view.eaten.protein)}
+            {proteinTarget > 0 && ` of ${fmt(proteinTarget)}`} g
           </span>
         </div>
-        <div className="dots">
-          {view.week.map((d) => (
-            <Dot key={d.date} dot={d} />
-          ))}
+        {proteinTarget > 0 && <Bar value={view.eaten.protein} target={proteinTarget} />}
+      </section>
+
+      <section className="glass card" aria-label="Next meal">
+        <p className="eyebrow">{next ? `Next, around ${next.usual}` : 'Anything else today?'}</p>
+        <h2 className="card-title">{next?.label ?? 'Snack'}</h2>
+        {usual.length > 0 && (
+          <p className="detail">
+            <ClockIcon />
+            <span>Your usual: {usual.map((u) => `${shortName(u.name)} ${gramsLabel(u.grams)}`).join(', ')}</span>
+          </p>
+        )}
+        <div className="card-foot">
+          {usual.length > 0 ? (
+            <button className="btn btn-out" onClick={() => void logUsual(usual, early ? next!.usual : undefined)}>
+              <CheckIcon />
+              Log usual
+            </button>
+          ) : (
+            <span className="small muted">1 photo</span>
+          )}
+          <button className="btn" onClick={openCamera}>
+            <CameraIcon />
+            Snap it
+          </button>
         </div>
       </section>
 
-      <div className="ways">
-        <button className="way" onClick={() => setCapture({ mode: 'voice' })}>
-          <MicIcon />
-          Say it
-        </button>
-        <button className="way" onClick={() => setCapture({ mode: 'scan' })}>
-          <BarcodeIcon />
-          Scan
-        </button>
-        <button className="way" onClick={() => setCapture({ mode: 'search' })}>
-          <SearchIcon />
-          Search
-        </button>
-      </div>
-
-      {view.usual.length > 0 && (
-        <section className="usual" aria-label="Usual foods">
-          <h2 className="section-label">{view.card.slot ? 'Usual around now · one tap' : 'Your usual foods · one tap'}</h2>
-          <div className="usual-row">
-            {view.usual.map((u) => (
-              <UsualChip key={u.key} item={u} onTap={tapUsual} />
-            ))}
+      {view.meals.map((m) => (
+        <section key={m.id} aria-label={m.label}>
+          <div className="list-head">
+            <h2 className="list-title">{m.label}</h2>
+            <span>
+              {m.logs[0].time} · {fmt(m.totals.kcal)} kcal
+            </span>
           </div>
-        </section>
-      )}
-
-      {view.meals.length === 0 ? (
-        <section className="glass card">
-          <h2 className="card-title">Nothing logged yet today</h2>
-          <p className="small muted" style={{ margin: 0 }}>
-            Your meals show up here as you log them.
-          </p>
-        </section>
-      ) : (
-        view.meals.map((m) => (
-          <section key={m.id} className="glass meal" aria-label={m.label}>
-            <div className="meal-head">
-              <h2 className="meal-title">{m.label}</h2>
-              <span className="meal-sum">
-                {fmt(m.totals.kcal)} kcal · {fmt(m.totals.protein)} g protein
-              </span>
-            </div>
+          <ul className="list">
             {m.logs.map((l) => (
-              <div key={l.id} className={l.id.startsWith('temp-') ? 'meal-row saving' : 'meal-row'}>
-                <div className="meal-col">
-                  <span className="food-name">{l.name}</span>
-                  <span className="food-sub">{gramsLabel(l.grams)}</span>
-                </div>
-                <div className="meal-col meal-col-end">
-                  <span className="food-name">{fmt(l.kcal)} kcal</span>
-                  <span className="food-sub">{fmt(l.protein)} g protein</span>
-                </div>
-              </div>
+              <li key={l.id} className={l.id.startsWith('temp-') ? 'list-row saving' : 'list-row'}>
+                <span className="list-main">
+                  <b>{l.name}</b>
+                  <small>{gramsLabel(l.grams)}</small>
+                </span>
+                <span className="list-end">
+                  <b>{fmt(l.kcal)} kcal</b>
+                  <small>{fmt(l.protein)} g protein</small>
+                </span>
+              </li>
             ))}
-          </section>
-        ))
-      )}
+          </ul>
+        </section>
+      ))}
 
       {footer}
 
@@ -574,7 +459,7 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
         <Milestone days={sheet.days} rewards={view.rewards} freezeEarned={sheet.freezeEarned} onDone={() => setSheet(null)} />
       )}
       {sheet?.kind === 'streak' && (
-        <StreakSheet rewards={view.rewards} canRest={!view.loggedToday && !view.rewards.one} onRest={restToday} onClose={() => setSheet(null)} />
+        <StreakSheet rewards={view.rewards} week={view.week} canRest={!view.loggedToday && !view.rewards.one} onRest={restToday} onClose={() => setSheet(null)} />
       )}
 
       {capture && (
@@ -583,6 +468,8 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
           mode={capture.mode}
           initialFile={capture.file}
           history={data.history}
+          usual={view.usual}
+          onUsual={(u) => void logUsual([u])}
           saveRows={api.saveMeal}
           onClose={() => setCapture(null)}
           onLogged={logged}

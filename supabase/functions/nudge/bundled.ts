@@ -47,94 +47,115 @@ function addDays(date, n) {
 Object.values({
 	"Full Body": [
 		{
-			ex: "Leg Press",
-			sets: "3 x 8-10",
-			cue: "Legs first, every Full Body day"
+			ex: "Pull-Up",
+			sets: "2 x 1",
+			rest: 90,
+			cue: "8 Jan 2 x 1, 15 Jan 3 x 1, then 3 x 2. First, when fresh. Not clean? Stop"
+		},
+		{
+			ex: "Assisted Pull-Up",
+			alt: ["Assisted Pull Up", "Assisted Pullup"],
+			sets: "2 x 6-8",
+			rest: 120,
+			cue: "Help: 32 kg, then 27, 27, 23 on 31 Jan"
 		},
 		{
 			ex: "Low-Incline DB Press",
 			alt: ["DB Bench Press"],
 			sets: "3 x 8-10",
-			cue: "Bench at 30 degrees"
+			rest: 120,
+			cue: "30 degrees. Week 1: 15 kg each hand, then 17.5, then 20"
 		},
 		{
-			ex: "One-Arm Lat Pulldown",
-			alt: ["One-Arm Lat Pulldown Machine"],
-			sets: "3 x 10-12 /side",
-			cue: ""
-		},
-		{
-			ex: "Cable Fly",
-			sets: "2 x 12-15",
-			cue: "Pair A: fly, then the lateral raise, rest 60-90 s"
-		},
-		{
-			ex: "Single-Arm Cable Lateral Raise",
-			sets: "2 x 12-15 /side",
-			cue: "Pair B with the fly, stay strict"
+			ex: "Leg Press",
+			sets: "2 x 10",
+			rest: 120,
+			cue: "Week 1: 100 kg, then 115, then 130"
 		},
 		{
 			ex: "Seated Leg Curl",
-			sets: "2 x 12-15",
-			cue: "Seated, never lying"
+			sets: "2 x 12",
+			rest: 90,
+			cue: "Week 1: 32 kg, then 39, then 45"
+		},
+		{
+			ex: "Cable Fly",
+			sets: "2 x 12",
+			rest: 0,
+			cue: "Week 1: 7 kg, then 9, then 11"
+		},
+		{
+			ex: "Single-Arm Cable Lateral Raise",
+			sets: "2 x 12 /side",
+			rest: 60,
+			cue: "Week 1: 3.5 kg, then 4.5"
 		}
 	],
 	Upper: [
 		{
 			ex: "Barbell Bench Press",
 			sets: "3 x 8",
-			cue: "40 kg, 2 reps short of failure, stop at any back pain"
+			rest: 150,
+			cue: "Safety bars on. Any back pain: stop. Week 1: 40 kg, then 45, then 50"
 		},
 		{
 			ex: "Seated Cable Row",
 			alt: ["Seated Pulley"],
-			sets: "3 x 10-12",
-			cue: ""
+			sets: "3 x 10",
+			rest: 120,
+			cue: "Week 1: 39 kg, then 45"
 		},
 		{
 			ex: "Single-Arm Cable Lateral Raise",
-			sets: "2 x 12-15 /side",
-			cue: "Stay strict"
+			sets: "2 x 12 /side",
+			rest: 60,
+			cue: "Week 1: 3.5 kg, then 4.5"
 		},
 		{
 			ex: "Overhead Cable Tricep Extension",
 			alt: ["Tricep Extension"],
 			sets: "2 x 10-12",
-			cue: "Pair A: triceps, then the curl, rest 60-90 s"
+			rest: 0,
+			cue: "Week 1: 13.5 kg, then 16, then 18"
 		},
 		{
 			ex: "Cable Curl",
 			alt: ["Cable curls"],
 			sets: "2 x 10-12",
-			cue: "Pair B with the triceps"
+			rest: 60,
+			cue: "Week 1: 5 kg, then 6.8"
 		}
 	],
 	Lower: [
 		{
 			ex: "Leg Press",
-			sets: "3 x 10-12",
-			cue: ""
+			sets: "3 x 10",
+			rest: 120,
+			cue: "Week 1: 100 kg, then 115, then 130. No knee pain"
 		},
 		{
 			ex: "Leg Extension",
-			sets: "3 x 12-15",
-			cue: "Recline the seat. Pair A: extension, then the curl"
+			sets: "3 x 12",
+			rest: 0,
+			cue: "Lean the seat back. Week 1: 25 kg, then 32"
 		},
 		{
 			ex: "Seated Leg Curl",
-			sets: "3 x 12-15",
-			cue: "Pair B with the extension, seated never lying"
+			sets: "3 x 12",
+			rest: 90,
+			cue: "Week 1: 32 kg, then 39, then 45"
 		},
 		{
 			ex: "Standing Calf Raise",
-			sets: "3 x 15-20",
-			cue: "Pause at the bottom. Pair A: calves, then abduction"
+			sets: "3 x 15",
+			rest: 0,
+			cue: "Week 1: 60 kg, then 75, then 90"
 		},
 		{
-			ex: "Hip Abduction",
-			alt: ["Abduction"],
-			sets: "2 x 12-15",
-			cue: "Pair B with the calves"
+			ex: "Plank",
+			sets: "2 x 30-45 sec",
+			rest: 60,
+			cue: "Straight line, keep breathing"
 		}
 	],
 	Push: [

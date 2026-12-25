@@ -144,13 +144,13 @@ export async function loadKain(today: string): Promise<KainData> {
 
 // One tap on a usual food: a copy of that exact past row, logged now. The id comes from the
 // phone (saveOnce), so sending it again writes the same row.
-export async function logAgain(template: FoodLog, today: string, id: string): Promise<FoodLog> {
+export async function logAgain(template: FoodLog, today: string, id: string, time = localTime()): Promise<FoodLog> {
   const { data, error } = await supabase
     .from('food_logs')
     .upsert({
       id,
       date: today,
-      time: localTime(),
+      time,
       name: template.name,
       grams: template.grams,
       kcal: template.kcal,

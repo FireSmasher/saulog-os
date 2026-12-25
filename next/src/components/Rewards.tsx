@@ -1,39 +1,16 @@
 import { useEffect } from 'react'
 import '../styles/rewards.css'
-import { fmt, type Totals } from '../lib/day'
+import { fmt, type Totals, type WeekDot } from '../lib/day'
 import type { Gain, Rewards } from '../lib/rewards'
 import { CheckIcon, FlameIcon, SnowIcon } from './Icons'
 
 type Targets = { kcal: number; protein: number } | null
 
-function Bar({ value, target, reward }: { value: number; target: number; reward?: boolean }) {
+export function Bar({ value, target, reward }: { value: number; target: number; reward?: boolean }) {
   const pct = target > 0 ? Math.min(100, (value / target) * 100) : 0
   return (
     <div className="bar">
       <div className={reward ? 'bar-fill reward' : 'bar-fill'} style={{ width: `${pct}%` }} />
-    </div>
-  )
-}
-
-function DoubleRing({ kcal, protein }: { kcal: number; protein: number }) {
-  const ring = (r: number, pct: number, cls: string) => {
-    const c = 2 * Math.PI * r
-    return (
-      <>
-        <circle className="dr-track" cx="60" cy="60" r={r} />
-        <circle className={cls} cx="60" cy="60" r={r} strokeDasharray={`${(Math.min(pct, 100) / 100) * c} ${c}`} />
-      </>
-    )
-  }
-  return (
-    <div className="double-ring" aria-hidden="true">
-      <svg viewBox="0 0 120 120">
-        {ring(54, kcal, 'dr-arc')}
-        {ring(42, protein, 'dr-arc reward')}
-      </svg>
-      <span className="dr-check">
-        <CheckIcon />
-      </span>
     </div>
   )
 }
@@ -61,7 +38,9 @@ export function JustLogged({ title, count, added, eaten, targets, gain, next, on
     <div className="sheet-backdrop" onClick={onDone}>
       <section className="sheet" role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <span className="sheet-grip" />
-        <DoubleRing kcal={kT ? (eaten.kcal / kT) * 100 : 0} protein={pT ? (eaten.protein / pT) * 100 : 0} />
+        <span className="done-badge">
+          <CheckIcon />
+        </span>
         <h2 className="sheet-title">{title}</h2>
         <p className="sheet-sub">
           {count} {count === 1 ? 'food' : 'foods'} · {fmt(added.kcal)} kcal · {fmt(added.protein)} g protein
@@ -154,14 +133,25 @@ export function Milestone({ days, rewards, freezeEarned, onDone }: { days: numbe
   )
 }
 
+function Dot({ dot }: { dot: WeekDot }) {
+  return (
+    <div className={`dot dot-${dot.state}${dot.isToday ? ' is-today' : ''}`}>
+      <span className="dot-mark">{dot.state === 'done' && <CheckIcon />}</span>
+      <span className="dot-letter">{dot.letter}</span>
+    </div>
+  )
+}
+
 // Tapping the flame: the streak in plain words, freezes, level, and the rest-day button.
 export function StreakSheet({
   rewards,
+  week,
   canRest,
   onRest,
   onClose,
 }: {
   rewards: Rewards
+  week: WeekDot[]
   canRest: boolean
   onRest: () => void
   onClose: () => void
@@ -180,6 +170,11 @@ export function StreakSheet({
         <p className="sheet-sub">
           {rewards.one ? 'A day counts when you moved and posted a reel.' : `Best: ${rewards.best} days. Any day you log food or a workout counts.`}
         </p>
+        <div className="dots" aria-hidden="true">
+          {week.map((d) => (
+            <Dot key={d.date} dot={d} />
+          ))}
+        </div>
         {!rewards.one && (
           <div className="freeze-row">
             {[0, 1].map((i) => (
@@ -204,7 +199,7 @@ export function StreakSheet({
           <Bar value={lv.into} target={lv.cost} />
         </div>
         {canRest && (
-          <button className="btn btn-quiet sheet-btn" onClick={onRest}>
+          <button className="btn btn-out sheet-btn" onClick={onRest}>
             Rest or sick today? Keep the streak
           </button>
         )}

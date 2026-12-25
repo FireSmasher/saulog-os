@@ -46,14 +46,14 @@ export function WidgetToken() {
             <button className="btn" onClick={() => void copy(token, 'code')}>
               {copied === 'code' ? 'Copied' : 'Copy code'}
             </button>
-            <button className="btn btn-quiet" onClick={() => void copy(WIDGET_ADDRESS, 'address')}>
+            <button className="btn btn-out" onClick={() => void copy(WIDGET_ADDRESS, 'address')}>
               {copied === 'address' ? 'Copied' : 'Copy address'}
             </button>
           </div>
           <p className="small muted">This code is shown once. Copy it now.</p>
         </div>
       ) : (
-        <button className="btn" disabled={busy} onClick={() => void make()}>
+        <button className="btn btn-out" disabled={busy} onClick={() => void make()}>
           Make widget code
         </button>
       )}

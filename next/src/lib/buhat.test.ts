@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bestCount, clockActive, clockPaused, exerciseState, GUIDE, groupWords, isBest, parseTarget, rotationNext, setsLabel, todaySplit, workedToday, workoutDays, type WorkoutRow } from './buhat.ts'
+import { LIFTS } from './lifts.ts'
+import { restSeconds, setLabel, bestCount, clockActive, clockPaused, exerciseState, GUIDE, groupWords, isBest, parseTarget, rotationNext, setsLabel, todaySplit, workedToday, workoutDays, type WorkoutRow } from './buhat.ts'
 
 let n = 0
 const row = (date: string, split: string, exercise: string, sets: [number, number][], time = '18:00'): WorkoutRow => ({
@@ -23,7 +24,7 @@ test('sessions run in order and resume', () => {
 })
 
 test('next set: repeat last time, or add weight after hitting the top on every set', () => {
-  const lp = GUIDE['Full Body'][0] // Leg Press 3 x 8-10
+  const lp = { ex: 'Leg Press', sets: '3 x 8-10', cue: '' }
   const a = exerciseState(lp, [row('2026-10-30', 'Full Body', 'Leg Press', [[80, 10], [80, 9], [80, 9]])], '2026-11-02')
   assert.deepEqual(a.next, { weight: 80, reps: 10 })
   const b = exerciseState(lp, [row('2026-10-30', 'Full Body', 'Leg Press', [[80, 10], [80, 10], [80, 10]])], '2026-11-02')
@@ -43,13 +44,13 @@ test('last time prefers the same session type', () => {
 })
 
 test('alternative names count as the same exercise', () => {
-  const pull = GUIDE['Full Body'][2]
+  const pull = GUIDE.Pull[1]
   const s = exerciseState(pull, [row('2026-10-30', 'Full Body', 'One-Arm Lat Pulldown Machine', [[35, 12]])], '2026-11-02')
   assert.equal(s.last.length, 1)
 })
 
 test('true bests only', () => {
-  const lp = GUIDE['Full Body'][0]
+  const lp = GUIDE.Lower[0]
   const hist = [row('2026-10-30', 'Full Body', 'Leg Press', [[80, 10]])]
   assert.equal(isBest(hist, lp, { weight: 80, reps: 10 }), false)
   assert.equal(isBest(hist, lp, { weight: 80, reps: 11 }), true)
@@ -116,4 +117,36 @@ test('set times: local ISO with offset, clock and rest gaps, none invented', asy
     { weight: 40, reps: 7 },
   ]
   assert.deepEqual(restGaps(sets), [135, null])
+})
+
+test('January: the tracker has the same sets, rest and cues as the plan to read', () => {
+  const REST: Record<string, number> = { '60 sec': 60, '90 sec': 90, '2 min': 120, '2 to 3 min': 150 }
+  for (const s of ['Lower', 'Full Body', 'Upper'] as const) {
+    assert.equal(GUIDE[s].length, LIFTS[s].exercises.length, s)
+    LIFTS[s].exercises.forEach((e, i) => {
+      const g = GUIDE[s][i]
+      const says = `${g.sets} ${g.cue}`.replace('/side', 'each')
+      if (g.ex !== 'Pull-Up') assert.equal(g.cue, e.cue, g.ex) // its dates sit in the cue
+      assert.ok(e.sets.includes('Jan 2 x 1') ? says.includes(e.sets) : e.sets.startsWith(says.slice(0, g.sets.replace('/side', 'each').length)), g.ex)
+      assert.equal(restSeconds(parseTarget(g.sets), g), e.rest.startsWith('none') ? 0 : REST[e.rest], g.ex)
+    })
+  }
+})
+
+test('January starts on the weights of the plan, then on his own last sets', () => {
+  const lp = GUIDE.Lower[0]
+  const dec = row('2026-12-20', 'Lower', 'Leg Press', [[140, 10], [140, 10], [140, 10]])
+  assert.equal(exerciseState(lp, [dec], '2026-12-28', 'Lower').next!.weight, 145)
+  assert.equal(exerciseState(lp, [dec], '2027-01-05', 'Lower').next!.weight, 100)
+  assert.equal(exerciseState(lp, [dec, row('2027-01-05', 'Lower', 'Leg Press', [[100, 10], [100, 10]])], '2027-01-13', 'Lower').next!.weight, 100)
+  assert.equal(exerciseState(GUIDE['Full Body'][1], [], '2027-01-08').next!.weight, -32)
+})
+
+test('plank in seconds and pull-ups without weight', () => {
+  const plank = GUIDE.Lower[4]
+  assert.deepEqual(exerciseState(plank, [], '2027-01-05').next, { weight: 0, reps: 30 })
+  assert.equal(exerciseState(plank, [row('2027-01-05', 'Lower', 'Plank', [[0, 45], [0, 45]])], '2027-01-13').next!.weight, 0) // no kilos added
+  assert.equal(setsLabel([{ weight: 0, reps: 30 }, { weight: 0, reps: 35 }], 'Plank'), '30, 35 sec')
+  assert.equal(setLabel({ weight: 0, reps: 1 }, 'Pull-Up'), '1 rep')
+  assert.equal(setLabel({ weight: 40, reps: 8 }, 'Barbell Bench Press'), '40 kg × 8')
 })

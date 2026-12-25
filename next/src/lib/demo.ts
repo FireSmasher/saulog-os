@@ -54,7 +54,7 @@ function build(today: string): KainData {
 
 export const demoApi: KainApi = {
   load: async (today) => build(today || localDate()),
-  logAgain: async (t, today) => ({ ...t, id: `demo-${n++}`, date: today, time: localTime() }),
+  logAgain: async (t, today, _id, time = localTime()) => ({ ...t, id: `demo-${n++}`, date: today, time }),
   deleteLog: async () => {},
   deleteLogs: async () => {},
   markRestDay: async () => {},
@@ -113,6 +113,7 @@ export const demoBuhat: BuhatApi = {
   },
   readKain: () => null,
   writeKain: () => {},
+  loadKain: async (today) => build(today),
 }
 
 // Move demo: add and delete only touch memory.

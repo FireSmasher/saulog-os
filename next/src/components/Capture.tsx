@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import '../styles/capture.css'
-import { localDate, localTime, fmt, gramsLabel, habits, type FoodLog } from '../lib/day'
+import { localDate, localTime, fmt, gramsLabel, habits, type FoodLog, type Usual } from '../lib/day'
 import {
   findBarcode,
   foodsFromHistory,
@@ -22,6 +22,8 @@ type Props = {
   mode: CaptureMode
   initialFile?: File
   history: FoodLog[]
+  usual: Usual[]
+  onUsual: (u: Usual) => void
   onClose: () => void
   onLogged: (rows: FoodLog[]) => void
   saveRows?: typeof saveMeal // demo mode swaps this out
@@ -114,7 +116,7 @@ function GramsStepper({ value, onChange }: { value: number; onChange: (g: number
   )
 }
 
-export function Capture({ mode, initialFile, history, onClose, onLogged, saveRows = saveMeal }: Props) {
+export function Capture({ mode, initialFile, history, usual, onUsual, onClose, onLogged, saveRows = saveMeal }: Props) {
   const [library, setLibrary] = useState<Food[]>([])
   const mine = useMemo(() => foodsFromHistory(history), [history])
   const foods = useMemo(() => [...mine, ...library], [mine, library])
@@ -434,6 +436,21 @@ export function Capture({ mode, initialFile, history, onClose, onLogged, saveRow
                 </div>
               )
             })}
+          </section>
+        )}
+
+        {items.length === 0 && !busy && usual.length > 0 && (
+          <section aria-label="Usual foods">
+            <h2 className="section-label">Your usual foods, one tap</h2>
+            <div className="usual-row">
+              {usual.map((u) => (
+                <button key={u.key} className="usual-chip" onClick={() => onUsual(u)} aria-label={`Log ${u.name}, ${gramsLabel(u.grams)}`}>
+                  {u.name}
+                  <span className="usual-grams">{gramsLabel(u.grams)}</span>
+                  <PlusIcon />
+                </button>
+              ))}
+            </div>
           </section>
         )}
 

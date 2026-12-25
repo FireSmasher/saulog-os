@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { localDate } from '../lib/day'
 import { fullDate } from '../lib/dates'
+import { ChevronRightIcon } from './Icons'
 import { userKey } from '../lib/user-store'
 import { newWeighIn, parseWeight, weightTrend, type WeightRow } from '../lib/weight'
 
@@ -90,34 +91,28 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
 
   const t = useMemo(() => weightTrend(rows, today), [rows, today])
   const recent = [...rows].reverse()
-  const spark = rows.slice(-30)
-  const lo = Math.min(...spark.map((r) => r.kg))
-  const hi = Math.max(...spark.map((r) => r.kg))
-  const pts = spark.map((r, i) => `${spark.length > 1 ? (i / (spark.length - 1)) * 100 : 50},${hi > lo ? 28 - ((r.kg - lo) / (hi - lo)) * 24 : 16}`).join(' ')
 
   return (
-    <section className="glass card weight-card" aria-label="Bodyweight">
-      <div className="weight-head">
+    <section className="glass card" aria-label="Bodyweight">
+      <p className="eyebrow">Weight</p>
+      {t.last ? (
         <div>
-          <h2 className="card-title">Weight</h2>
-          <span className="small muted">
-            {t.last ? `Last ${t.last.kg} kg · ${t.last.date === today ? 'today' : fullDate(t.last.date)}` : 'No weigh-ins yet'}
-            {t.avg !== null ? ` · 7-day avg ${t.avg} kg` : ''}
-            {t.change !== null ? ` (${t.change > 0 ? '+' : ''}${t.change} kg vs week before)` : ''}
-          </span>
+          <p className="weight-now">
+            {t.last.kg} <small>kg</small>
+          </p>
+          <p className="small muted weight-note">{fullDate(t.last.date)}</p>
+          {t.avg !== null && (
+            <p className="small muted weight-note">
+              7-day average {t.avg} kg
+              {t.change !== null ? `, ${t.change > 0 ? '+' : ''}${t.change} kg on the week before` : ''}
+            </p>
+          )}
         </div>
-        {!open && (
-          <button className="way" onClick={openForm}>
-            Log weight
-          </button>
-        )}
-      </div>
-      {spark.length > 1 && (
-        <svg className="weight-spark" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
-          <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-        </svg>
+      ) : (
+        <h2 className="card-title">No weigh-ins yet</h2>
       )}
-      {open && (
+      <WeightChart rows={rows.slice(-30)} />
+      {open ? (
         <div className="weight-form">
           <label className="field">
             kg
@@ -131,34 +126,83 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
             Time (optional)
             <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
           </label>
-          <div className="weight-actions">
-            <button className="btn" disabled={value === null} onClick={() => void save()}>
-              Save
-            </button>
+          <div className="card-foot">
             <button className="link-btn" onClick={() => setOpen(false)}>
               Cancel
             </button>
+            <button className="btn" disabled={value === null} onClick={() => void save()}>
+              Save weight
+            </button>
           </div>
         </div>
+      ) : (
+        <div className="card-foot">
+          <span className="small muted">10 seconds</span>
+          <button className="btn btn-out" onClick={openForm}>
+            Log weight
+          </button>
+        </div>
       )}
-      {recent.length > 0 && (
-        <ul className="weight-list">
-          {recent.slice(0, all ? 60 : 5).map((r) => (
-            <li key={key(r)}>
-              <span className="weight-when">
+      {recent.length > 1 && (
+        <button className="link-btn" aria-expanded={all} onClick={() => setAll((a) => !a)}>
+          All weigh-ins <ChevronRightIcon className="turn" />
+        </button>
+      )}
+      {all && (
+        <ul className="list">
+          {recent.slice(0, 60).map((r) => (
+            <li key={key(r)} className="list-row">
+              <span className="list-main">
                 {fullDate(r.date)}
                 {r.time && <small className="set-time">{r.time.slice(0, 5)}</small>}
               </span>
-              <strong>{r.kg} kg</strong>
+              <b>{r.kg} kg</b>
             </li>
           ))}
         </ul>
       )}
-      {recent.length > 5 && (
-        <button className="link-btn" onClick={() => setAll((a) => !a)}>
-          {all ? 'Show less' : 'Show more'}
-        </button>
-      )}
     </section>
+  )
+}
+
+const dayMonth = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+
+// The last 30 weigh-ins, spaced by date. The newest number is already big above the line.
+function WeightChart({ rows }: { rows: WeightRow[] }) {
+  if (rows.length < 2) return null
+  const at = (r: WeightRow) => Date.parse(r.date + 'T12:00:00Z')
+  const first = rows[0]
+  const last = rows[rows.length - 1]
+  const span = at(last) - at(first)
+  if (span <= 0) return null
+  const lo = Math.min(...rows.map((r) => r.kg))
+  const hi = Math.max(...rows.map((r) => r.kg))
+  const x = (r: WeightRow) => 8 + ((at(r) - at(first)) / span) * 284
+  const y = (r: WeightRow) => (hi > lo ? 62 - ((r.kg - lo) / (hi - lo)) * 38 : 43)
+  const middle = rows.length === 3 && x(rows[1]) > 70 && x(rows[1]) < 230 ? rows[1] : null
+  return (
+    <svg
+      className="weight-chart"
+      viewBox="0 0 300 92"
+      role="img"
+      aria-label={`Weight from ${first.kg} kg on ${dayMonth(first.date)} to ${last.kg} kg on ${dayMonth(last.date)}`}
+    >
+      <polyline points={rows.map((r) => `${x(r)},${y(r)}`).join(' ')} />
+      {[first, ...(middle ? [middle] : [])].map((r) => (
+        <g key={key(r)} textAnchor={r === first ? 'start' : 'middle'}>
+          <circle cx={x(r)} cy={y(r)} r="4" />
+          <text x={r === first ? 2 : x(r)} y={y(r) - 10}>
+            {r.kg}
+          </text>
+          <text x={r === first ? 2 : x(r)} y="88">
+            {dayMonth(r.date)}
+          </text>
+        </g>
+      ))}
+      <circle className="on" cx={x(last)} cy={y(last)} r="6" />
+      <text x="298" y="88" textAnchor="end">
+        {dayMonth(last.date)}
+      </text>
+    </svg>
   )
 }

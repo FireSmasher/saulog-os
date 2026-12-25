@@ -10,6 +10,7 @@ import {
   slotOf,
   streak,
   usualFoods,
+  usualMeal,
   week,
   type FoodLog,
 } from './day.ts'
@@ -98,6 +99,12 @@ test('usual foods: most-used grams, at least two days, today left out', () => {
   assert.deepEqual(u.map((x) => [x.name, x.grams]), [['Oats', 60]])
   assert.equal(u[0].template.kcal, 228)
   assert.equal(usualFoods(hist, null, '2026-10-31').length, 2)
+})
+
+test('the usual meal is what he has on at least half of the days', () => {
+  const u = [{ name: 'Chicken', count: 5 }, { name: 'Rice', count: 3 }, { name: 'Pizza', count: 2 }] as ReturnType<typeof usualFoods>
+  assert.deepEqual(usualMeal(u, 6).map((x) => x.name), ['Chicken', 'Rice'])
+  assert.deepEqual(usualMeal([], 0), [])
 })
 
 test('meals group by time and keep after-midnight food last', () => {

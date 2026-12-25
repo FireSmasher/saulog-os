@@ -850,3 +850,27 @@ New app source in `next/` (Vite + React + TypeScript), built and served at the /
 ## 25 Dec 2026, one streak everywhere
 
 The app and the widget show the number from table streak_days (withOneStreak in next/src/lib/rewards.ts). No row: the old streak. 128 tests and the build pass. NOT live: Edwin pastes the SQL, puts the functions nudge and widget live, and pushes the app.
+
+## 26 Dec 2026, workout plans to read in Buhat
+
+- New card "Workout plans" under the exercise list: Lower, Full Body, Upper (January), then Push, Pull, Legs, Calisthenics. Each opens to the whole note and, per exercise, sets and reps, rest, cue and swap. "See plan" under Log set opens the plan of the chosen session. Read only: no logged data is touched.
+- Files: `next/src/components/WorkoutPlans.tsx`, `next/src/lib/lifts.ts`, `lifts.json` (copy of Nippard/02_TRAINING/LIFTS.json) and `lifts.test.ts`. When Nippard changes his file, `npm test` fails until it is copied again.
+- Pictures: design/2026-12-26-workout-plans/. 
+
+### New layout, option A (26 Dec 2026)
+Edwin's pick, his words: "kain option a. buhat before is a. buhat while is a." Options: `design/2026-12-26-layout-options/`. Built screens: `design/2026-12-26-layout-a-built/`.
+- Kain: calories left first, next meal card (Log usual, Snap it), meals, folded Settings (look, reminder, widget, sign out). Week dots and level are in the streak sheet. Say it, scan and search are in Log a meal.
+- A usual meal logged early is saved at its usual time.
+- Buhat: Today / Plans / History switch. Start opens the while-you-lift screen, one exercise at a time. Weight moved from Kain to Buhat History. Walk, run or bike is a folded row on Today.
+- Dark mode follows the device, switch in Settings (`next/src/lib/theme.ts`).
+- Checked on made-up data only (phone light and dark, laptop, keyboard). Not checked: his iPhone, live data.
+- Backups: `*.bak-20261226-layout` next to each file (gitignored).
+
+### January exercises in the tracker (26 Dec 2026)
+Edwin: "Use January ones / make it live". Pushed to main together with the plans, the layout and the 7 earlier commits.
+- `next/src/lib/buhat.ts`: Full Body, Upper and Lower are the January workouts with their own rest times. Push and Pull are as before. Exercise names stay the old ones, so his history and bests carry on. `buhat.test.ts` fails when sets, rest or cues differ from `lifts.json`.
+- From 5 Jan 2027 (`PLAN_START`) an exercise last done before that day starts on the week 1 weight of the plan; after that on his own last sets.
+- "None, go to X": no rest timer, the app moves to X and back. Plank counts seconds. Pull-Up has no weight.
+- Week 1 and 26 Jan are 2 sets: the note on the Today card says so, the tracker still shows the full number of sets.
+- Not changed: WORKOUT_GUIDE in the old app (`app.js`), function `widget` (not live, Edwin: "Later"). `nudge/bundled.ts` holds the new list too, but its behaviour is the same, so no new paste is needed.
+- 135 tests pass. Pictures: `design/2026-12-26-january-tracker/`. Backups: `*.bak-20261226-january`.
