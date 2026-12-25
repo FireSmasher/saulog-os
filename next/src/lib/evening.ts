@@ -11,7 +11,7 @@ export const EVENING_TIMES = ['18:30', '19:45', '21:00', '22:15', '23:30']
 export const EVENING_LATE_MIN = 45 // a missed run may still send this long after its time
 export const EVENING_ID = 'evening.' // notification_events.template_id starts with this
 
-export type StreakDay = { date: IsoDate; moved: boolean; reel: boolean; free: number | null }
+export type StreakDay = { date: IsoDate; moved: boolean; reel: boolean; free: number | null; days: number }
 export type EveningPush = { id: string; title: string; body: string }
 
 const TODO = { both: 'move and post a reel', move: 'move a little', reel: 'post your reel' }
@@ -22,7 +22,7 @@ const EASY = {
 }
 const Up = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-export function eveningPush(day: Omit<StreakDay, 'date'>, sends: SentPush[], now: Date, tz: string): EveningPush | null {
+export function eveningPush(day: Omit<StreakDay, 'date' | 'days'>, sends: SentPush[], now: Date, tz: string): EveningPush | null {
   if (day.moved && day.reel) return null
   const { date, minute } = zoned(now, tz)
   const n = EVENING_TIMES.findLastIndex((t) => minutes(t) <= minute)

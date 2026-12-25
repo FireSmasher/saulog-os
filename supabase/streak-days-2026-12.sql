@@ -7,6 +7,7 @@ create table if not exists public.streak_days (
   moved boolean not null default false,
   reel boolean not null default false,
   free smallint,
+  days integer not null default 0, -- his streak by the one rule: moved and a reel
   primary key (user_id, date)
 );
 alter table public.streak_days enable row level security;

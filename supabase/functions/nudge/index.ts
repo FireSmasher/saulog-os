@@ -315,11 +315,13 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
   }
   // The five evening alerts. Today's line may be missing when the Mac sleeps: a workout in the app still counts.
   const days = await optional('streak_days', async () => {
-    const r = await db.from('streak_days').select('date,moved,reel,free').eq('user_id', uid).gte('date', addDays(today, -EVENING_ON_DAYS)).lte('date', today)
+    const r = await db.from('streak_days').select('date,moved,reel,free,days').eq('user_id', uid).gte('date', addDays(today, -EVENING_ON_DAYS)).lte('date', today)
     if (r.error) throw new Error(r.error.message)
     return (r.data ?? []) as StreakDay[]
   })
   state.evening = days.length > 0
+  // One rule everywhere (Edwin, 25 Dec 2026: "Yes, same rule in both"): the messages name the same number as his dashboard.
+  if (days.length) state.streak = days.reduce((a, b) => (b.date > a.date ? b : a)).days
   const row = days.find((d) => d.date === today)
   const movedToday = [...me.workouts, ...me.activity].some((r) => r.date === today)
   const evening = state.evening

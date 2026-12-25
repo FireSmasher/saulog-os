@@ -1363,11 +1363,12 @@ async function runUser(db, uid, subs, now, rng) {
 		friendEvents
 	};
 	const days = await optional("streak_days", async () => {
-		const r = await db.from("streak_days").select("date,moved,reel,free").eq("user_id", uid).gte("date", addDays(today, -3)).lte("date", today);
+		const r = await db.from("streak_days").select("date,moved,reel,free,days").eq("user_id", uid).gte("date", addDays(today, -3)).lte("date", today);
 		if (r.error) throw new Error(r.error.message);
 		return r.data ?? [];
 	});
 	state.evening = days.length > 0;
+	if (days.length) state.streak = days.reduce((a, b) => b.date > a.date ? b : a).days;
 	const row = days.find((d) => d.date === today);
 	const movedToday = [...me.workouts, ...me.activity].some((r) => r.date === today);
 	const evening = state.evening ? eveningPush({
