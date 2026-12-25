@@ -288,7 +288,7 @@ export function candidates(state: NudgeState, now: Date): Candidate[] {
   }
 
   const daily = day > 1
-  if (daily && sentToday.length) return [] // days 2 to 7: one reminder a day
+  if (daily && sentToday.some((s) => !s.template_id.startsWith('evening.'))) return [] // days 2 to 7: one reminder a day
   const phase = daily ? 'daily' : 'normal'
 
   const loggedToday = new Set(logs.filter((l) => l.date === today).map((l) => l.goal))

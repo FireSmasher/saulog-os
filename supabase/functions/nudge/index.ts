@@ -362,7 +362,7 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
     body: (push ?? evening!).body,
     url: './',
     event_id: eventId,
-    tag: `apoy-${goal}`,
+    tag: evening ? `apoy-${templateId}` : `apoy-${goal}`, // each evening alert its own: the same tag would replace the last one without a sound
     // Lets the service worker report the tap; both are public values.
     api: Deno.env.get('SUPABASE_URL') ?? null,
     key: Deno.env.get('SUPABASE_ANON_KEY') ?? null,

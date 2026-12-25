@@ -57,6 +57,10 @@ test('with the evening rule on the old streak saver is silent, and evening alert
     sent_at: new Date(now.getTime() - (i + 1) * 86_400_000).toISOString(), goal: 'streak_saver' as const, template_id: 'evening.3.both', friend_id: null,
   }))
   const noon = new Date(instantOf(DAY, '13:00', TZ))
+  const late = { ...base, evening: true, sends: [
+    { sent_at: new Date(now.getTime() - 26 * 3_600_000).toISOString(), goal: 'lunch' as const, template_id: 'lunch.1', friend_id: null }] }
+  const plus = { ...late, sends: [...late.sends, { ...old[0], sent_at: new Date(now.getTime() - 9_000_000).toISOString(), template_id: 'evening.1.both' }] }
+  assert.deepEqual(candidates(plus, now).map((c) => c.goal), candidates(late, now).map((c) => c.goal)) // "Both kinds"
   const quiet = { ...base, logs: [{ ...logs[0], date: '2026-12-15' }] as NudgeState['logs'], evening: true }
   assert.ok(candidates({ ...quiet, sends: old }, noon).some((c) => c.goal === 'lunch'))
 })

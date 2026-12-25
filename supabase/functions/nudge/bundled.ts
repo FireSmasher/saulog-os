@@ -566,7 +566,7 @@ function candidates(state, now) {
 		return [];
 	}
 	const daily = day > 1;
-	if (daily && sentToday.length) return [];
+	if (daily && sentToday.some((s) => !s.template_id.startsWith("evening."))) return [];
 	const phase = daily ? "daily" : "normal";
 	const loggedToday = new Set(logs.filter((l) => l.date === today).map((l) => l.goal));
 	const anyToday = loggedToday.size > 0 || state.restToday === true;
@@ -1408,7 +1408,7 @@ async function runUser(db, uid, subs, now, rng) {
 		body: (push ?? evening).body,
 		url: "./",
 		event_id: eventId,
-		tag: `apoy-${goal}`,
+		tag: evening ? `apoy-${templateId}` : `apoy-${goal}`,
 		api: Deno.env.get("SUPABASE_URL") ?? null,
 		key: Deno.env.get("SUPABASE_ANON_KEY") ?? null
 	});
