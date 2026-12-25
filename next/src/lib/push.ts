@@ -52,6 +52,18 @@ export async function enablePush(): Promise<PushState> {
   return 'on'
 }
 
+// He travels: the alerts follow the phone's time zone, not the one from the day he switched them on.
+let savedTz = ''
+export async function keepTimeZone(): Promise<void> {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+  if (!tz || tz === savedTz || !pushSupported()) return
+  const reg = await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL)
+  const sub = await reg?.pushManager.getSubscription()
+  if (!sub) return
+  const { error } = await supabase.from('push_subscriptions').update({ tz }).eq('endpoint', sub.endpoint)
+  if (!error) savedTz = tz
+}
+
 export async function disablePush(): Promise<void> {
   const reg = await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL)
   const sub = await reg?.pushManager.getSubscription()

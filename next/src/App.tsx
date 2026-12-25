@@ -16,6 +16,7 @@ import { loadWeights, saveWeight } from './lib/weight-sync'
 import { saveSession, setDb } from './lib/workouts'
 import { createSetQueue } from './lib/set-queue'
 import { adoptOldKeys } from './lib/user-store'
+import { keepTimeZone } from './lib/push'
 
 // Dev only: http://localhost:5173/saulog-os/next/?demo shows made-up data, no sign-in.
 // import.meta.env.DEV is false in the build, so this branch and lib/demo.ts are dropped.
@@ -187,6 +188,15 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [liveBuhat])
+
+  // On opening and on every return to the app: he may have landed in another time zone.
+  useEffect(() => {
+    if (!userId) return
+    const keep = () => void (document.visibilityState === 'visible' && keepTimeZone().catch(() => {}))
+    keep()
+    document.addEventListener('visibilitychange', keep)
+    return () => document.removeEventListener('visibilitychange', keep)
+  }, [userId])
 
   function showToast(text: string, action?: ToastAction) {
     setToast({ text, action })
