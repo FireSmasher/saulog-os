@@ -87,7 +87,8 @@ Deno.serve(async (req) => {
 	if (!row) return notFound();
 	const userId = row.user_id;
 	const { data: settings } = await db.from("user_settings").select("timezone").eq("user_id", userId).maybeSingle();
-	const now = localNow(settings?.timezone || DEFAULT_TZ);
+	const { data: phone } = await db.from("push_subscriptions").select("tz").eq("user_id", userId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+	const now = localNow(settings?.timezone || phone?.tz || DEFAULT_TZ);
 	async function dates(table, kind) {
 		const out = /* @__PURE__ */ new Set();
 		const since = addDays(now.date, -800);

@@ -50,7 +50,9 @@ Deno.serve(async (req) => {
   const userId = row.user_id as string
 
   const { data: settings } = await db.from('user_settings').select('timezone').eq('user_id', userId).maybeSingle()
-  const now = localNow((settings?.timezone as string | undefined) || DEFAULT_TZ)
+  // No setting: the time zone of his newest phone, the same as the alerts (nudge).
+  const { data: phone } = await db.from('push_subscriptions').select('tz').eq('user_id', userId).order('created_at', { ascending: false }).limit(1).maybeSingle()
+  const now = localNow((settings?.timezone as string | undefined) || (phone?.tz as string | undefined) || DEFAULT_TZ)
 
   // Dates only, newest 800 days, paged because the API returns at most 1000 rows a call.
   async function dates(table: string, kind?: string): Promise<Set<string>> {
