@@ -84,12 +84,22 @@ async function loadRestDays(): Promise<string[]> {
   if (!me) return localRest()
   const { data, error } = await supabase.from('day_marks').select('date').eq('kind', 'rest').eq('user_id', me)
   if (error) return localRest()
-  return [...new Set([...localRest(), ...(data ?? []).map((r) => String(r.date))])]
+  const server = new Set((data ?? []).map((r) => String(r.date)))
+  // Marks saved with no signal are sent now. The .then() is what starts the request (a query
+  // nobody awaits never runs); ignoreDuplicates keeps a day that already has a mark on the server.
+  const unsent = localRest().filter((d) => !server.has(d))
+  if (unsent.length)
+    void supabase
+      .from('day_marks')
+      .upsert(unsent.map((date) => ({ date, kind: 'rest' })), { onConflict: 'user_id,date', ignoreDuplicates: true })
+      .then(() => {})
+  return [...new Set([...localRest(), ...server])]
 }
 
 export async function markRestDay(date: string): Promise<void> {
   localStorage.setItem(restKey(), JSON.stringify([...new Set([...localRest(), date])]))
-  await supabase.from('day_marks').upsert({ date, kind: 'rest' }, { onConflict: 'user_id,date' })
+  const { error } = await supabase.from('day_marks').upsert({ date, kind: 'rest' }, { onConflict: 'user_id,date' })
+  if (error) throw error
 }
 
 export type KainData = {

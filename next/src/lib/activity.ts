@@ -68,20 +68,3 @@ export async function deleteActivity(id: string): Promise<void> {
   const { error } = await supabase.from('activity_logs').delete().eq('id', id)
   if (error) throw error
 }
-
-const cacheKey = (u: string) => `saulog-next-activity:${u}`
-export const readActivityCache = (u: string): ActivityLog[] | null => {
-  try {
-    const d = JSON.parse(localStorage.getItem(cacheKey(u)) || 'null')
-    return Array.isArray(d) ? d : null
-  } catch {
-    return null
-  }
-}
-export const writeActivityCache = (u: string, rows: ActivityLog[]) => {
-  try {
-    localStorage.setItem(cacheKey(u), JSON.stringify(rows))
-  } catch {
-    // storage full: fine
-  }
-}

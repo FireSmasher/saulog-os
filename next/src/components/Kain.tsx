@@ -166,6 +166,7 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
     return m ? { mode: m as CaptureMode } : null
   })
   const loading = useRef(false)
+  const lastLoad = useRef(0)
   const cameraRef = useRef<HTMLInputElement>(null)
   const lastPlus = useRef(plusSignal)
 
@@ -220,10 +221,10 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
     setData((d) => d && { ...d, restDays: [...new Set([...d.restDays, today])] })
     try {
       await api.markRestDay(today)
+      onToast('Rest day saved. Your streak is safe today.')
     } catch {
-      // kept on this phone
+      onToast('Rest day kept on this phone. It syncs when you are back online.')
     }
-    onToast('Rest day saved. Your streak is safe today.')
   }
 
 
@@ -236,6 +237,7 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
     try {
       const fresh = await api.load(localDate())
       setData(fresh)
+      lastLoad.current = Date.now()
       setError('')
       api.writeCache(fresh)
     } catch (e) {
@@ -252,7 +254,7 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         setNow(new Date())
-        void refresh()
+        if (Date.now() - lastLoad.current > 60_000) void refresh()
       }
     }
     document.addEventListener('visibilitychange', onVisible)

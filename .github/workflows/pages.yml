@@ -42,7 +42,7 @@ jobs:
           mkdir -p _site
           # Old app files only: no source of the new app, no docs, scripts, SQL or notes.
           git ls-files -z \
-            | grep -zvE '^(next|docs|scripts|supabase|\.github)/|\.md$|^\.' \
+            | grep -zvE '^(next|docs|scripts|supabase|design|scriptable|\.github)/|\.md$|^\.' \
             | xargs -0 cp --parents -t _site
           cp -R next/dist _site/next
           test -f _site/index.html && test -f _site/app.js && test -f _site/next/index.html && test -f _site/next/sw.js

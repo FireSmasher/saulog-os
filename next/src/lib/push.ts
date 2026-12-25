@@ -30,7 +30,7 @@ function keyBytes(b64url: string): Uint8Array<ArrayBuffer> {
 }
 
 // Must be called from inside a tap (the permission prompt needs it).
-export async function enablePush(remindAt: string): Promise<PushState> {
+export async function enablePush(): Promise<PushState> {
   if (!pushSupported()) return isStandalone() ? 'unsupported' : 'needs-home-screen'
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') return permission === 'denied' ? 'blocked' : 'off'
@@ -44,13 +44,11 @@ export async function enablePush(remindAt: string): Promise<PushState> {
       endpoint: json.endpoint,
       p256dh: json.keys.p256dh,
       auth: json.keys.auth,
-      remind_at: remindAt,
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin',
     },
     { onConflict: 'endpoint' },
   )
   if (error) throw error
-  localStorage.setItem('saulog-next-remind-at', remindAt)
   return 'on'
 }
 
@@ -62,5 +60,3 @@ export async function disablePush(): Promise<void> {
     await sub.unsubscribe()
   }
 }
-
-export const savedRemindAt = () => localStorage.getItem('saulog-next-remind-at') || '20:00'
