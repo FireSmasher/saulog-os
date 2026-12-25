@@ -29,6 +29,7 @@ import {
   type SendRecord,
   type SentPush,
 } from '../../../next/src/lib/nudge.ts'
+import { EVENING_ID, eveningPush, type StreakDay } from '../../../next/src/lib/evening.ts'
 import { POOL } from '../../../next/src/lib/nudge-messages.ts'
 import { MILESTONES, dayXp, moveXp, rewards, summarise } from '../../../next/src/lib/rewards.ts'
 import { addDays } from '../../../next/src/lib/day.ts'
@@ -49,6 +50,8 @@ const FINISHED_AFTER_MIN = 30 // a crew-mate's workout counts as finished 30 min
 const PAGE = 1000
 const MAX_ROWS = 10_000 // per table per person
 const PUSH_TTL_S = 2 * 3600
+const EVENING_TTL_S = 3600 // an evening alert that is an hour late says the wrong time
+const EVENING_ON_DAYS = 3 // the rule is on while the Mac wrote a day in the last 3 days
 const MIN_MS = 60_000
 
 // ---------- Rows ----------
@@ -310,27 +313,42 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
     kcalLeft: kcalTarget ? kcalTarget - kcalToday : null,
     friendEvents,
   }
+  // The five evening alerts. Today's line may be missing when the Mac sleeps: a workout in the app still counts.
+  const days = await optional('streak_days', async () => {
+    const r = await db.from('streak_days').select('date,moved,reel,free').eq('user_id', uid).gte('date', addDays(today, -EVENING_ON_DAYS)).lte('date', today)
+    if (r.error) throw new Error(r.error.message)
+    return (r.data ?? []) as StreakDay[]
+  })
+  state.evening = days.length > 0
+  const row = days.find((d) => d.date === today)
+  const movedToday = [...me.workouts, ...me.activity].some((r) => r.date === today)
+  const evening = state.evening
+    ? eveningPush({ moved: row?.moved === true || movedToday, reel: row?.reel === true, free: row?.free ?? null }, sends, now, tz)
+    : null
   const history: SendRecord[] = events.map((e) => ({ template_id: e.template_id, sent_at: e.sent_at, logged_after: e.logged_after, user_id: uid }))
-  const push = nextPush(state, now, POOL, history, rng, uid)
-  if (!push) return `${short(uid)}: nothing due`
+  const push = evening ? null : nextPush(state, now, POOL, history, rng, uid)
+  if (!push && !evening) return `${short(uid)}: nothing due`
 
   // Runaway guards.
   const sentToday = events.filter((e) => zoned(Date.parse(e.sent_at), tz).date === today).length
-  if (sentToday >= MAX_PER_DAY) return `${short(uid)}: daily guard (${sentToday})`
-  const last = await db.from('notification_events').select('sent_at').eq('user_id', uid).order('sent_at', { ascending: false }).limit(1)
+  if (!evening && sentToday >= MAX_PER_DAY) return `${short(uid)}: daily guard (${sentToday})`
+  let lastQ = db.from('notification_events').select('sent_at').eq('user_id', uid)
+  if (evening) lastQ = lastQ.like('template_id', `${EVENING_ID}%`) // his five times hold, even right after a meal reminder
+  const last = await lastQ.order('sent_at', { ascending: false }).limit(1)
   if (last.error) throw new Error(`race check: ${last.error.message}`)
   const lastAt = Date.parse(((last.data ?? []) as { sent_at: string }[])[0]?.sent_at ?? '')
   if (Number.isFinite(lastAt) && nowMs - lastAt < RACE_GAP_MIN * MIN_MS) return `${short(uid)}: sent by another run`
 
-  const goal = push.candidate.goal
+  const goal: Goal = push ? push.candidate.goal : 'streak_saver'
+  const templateId = push ? push.template.id : evening!.id
   const ins = await db
     .from('notification_events')
     .insert({
       user_id: uid,
       goal,
-      template_id: push.template.id,
-      savage: push.template.tone === 'savage',
-      friend_id: goal === 'friend' ? (push.candidate.friendId ?? null) : null,
+      template_id: templateId,
+      savage: push?.template.tone === 'savage',
+      friend_id: goal === 'friend' ? (push?.candidate.friendId ?? null) : null,
     })
     .select('id')
     .single()
@@ -338,8 +356,8 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
   const eventId = (ins.data as { id: string }).id
 
   const payload = JSON.stringify({
-    title: push.title,
-    body: push.body,
+    title: (push ?? evening!).title,
+    body: (push ?? evening!).body,
     url: './',
     event_id: eventId,
     tag: `apoy-${goal}`,
@@ -350,7 +368,7 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
   let delivered = 0
   for (const s of subs.slice(0, MAX_SUBS_PER_USER)) {
     try {
-      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: PUSH_TTL_S, urgency: 'normal' })
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, evening ? { TTL: EVENING_TTL_S, urgency: 'high' } : { TTL: PUSH_TTL_S, urgency: 'normal' })
       delivered++
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode
@@ -367,7 +385,7 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
     await db.from('notification_events').delete().eq('id', eventId).eq('user_id', uid)
     return `${short(uid)}: ${goal} not delivered`
   }
-  return `${short(uid)}: sent ${goal} ${push.template.id} to ${delivered}`
+  return `${short(uid)}: sent ${goal} ${templateId} to ${delivered}`
 }
 
 // ---------- The run ----------

@@ -241,6 +241,7 @@ export type NudgeState = {
   stepGoal?: number
   kcalLeft?: number | null
   friendEvents?: FriendEvent[]
+  evening?: boolean // the five evening alerts (evening.ts) are on: they replace the streak saver
 }
 
 export type Candidate = {
@@ -270,7 +271,7 @@ export function candidates(state: NudgeState, now: Date): Candidate[] {
 
   const logs = state.logs.filter((l) => instantOf(l.date, l.time, tz) <= nowMs)
   const lastLog = Math.max(-Infinity, ...logs.map((l) => instantOf(l.date, l.time, tz)))
-  const unacted = sends.filter((s) => s.at > lastLog && s.goal !== 'friend')
+  const unacted = sends.filter((s) => s.at > lastLog && s.goal !== 'friend' && !s.template_id.startsWith('evening.'))
   const firstUnactedDate = unacted.length ? zoned(unacted[0].at, tz).date : today
   const day = daysBetween(firstUnactedDate, today) + 1 // day 1 = the first ignored push
   const sentToday = sends.filter((s) => zoned(s.at, tz).date === today)
@@ -299,7 +300,7 @@ export function candidates(state: NudgeState, now: Date): Candidate[] {
   // local midnight (Edwin 11 Nov: a 1-day streak has too little to lose).
   const midnight = instantOf(addDays(today, 1), '00:00', tz)
   const left = midnight - nowMs
-  if (!anyToday && state.streak >= STREAK_SAVER_MIN_STREAK && left <= STREAK_SAVER_FIRST_H * 3_600_000) {
+  if (!state.evening && !anyToday && state.streak >= STREAK_SAVER_MIN_STREAK && left <= STREAK_SAVER_FIRST_H * 3_600_000) {
     const n = sentToday.filter((s) => s.goal === 'streak_saver').length
     if (n === 0 || (n === 1 && left <= STREAK_SAVER_SECOND_H * 3_600_000)) {
       const hoursLeft = String(Math.min(STREAK_SAVER_FIRST_H, Math.max(1, Math.ceil(left / 3_600_000))))

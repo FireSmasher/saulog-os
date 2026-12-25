@@ -542,7 +542,7 @@ function candidates(state, now) {
 	if (lastSend && nowMs - lastSend.at < 60 * MIN_MS$1) return [];
 	const logs = state.logs.filter((l) => instantOf(l.date, l.time, tz) <= nowMs);
 	const lastLog = Math.max(-Infinity, ...logs.map((l) => instantOf(l.date, l.time, tz)));
-	const unacted = sends.filter((s) => s.at > lastLog && s.goal !== "friend");
+	const unacted = sends.filter((s) => s.at > lastLog && s.goal !== "friend" && !s.template_id.startsWith("evening."));
 	const firstUnactedDate = unacted.length ? zoned(unacted[0].at, tz).date : today;
 	const day = daysBetween(firstUnactedDate, today) + 1;
 	const sentToday = sends.filter((s) => zoned(s.at, tz).date === today);
@@ -573,7 +573,7 @@ function candidates(state, now) {
 	const streakVars = state.streak >= 2 ? { streak: String(state.streak) } : {};
 	const out = [];
 	const left = instantOf(addDays(today, 1), "00:00", tz) - nowMs;
-	if (!anyToday && state.streak >= 2 && left <= 108e5) {
+	if (!state.evening && !anyToday && state.streak >= 2 && left <= 108e5) {
 		const n = sentToday.filter((s) => s.goal === "streak_saver").length;
 		if (n === 0 || n === 1 && left <= 36e5) {
 			const hoursLeft = String(Math.min(3, Math.max(1, Math.ceil(left / 36e5))));
@@ -744,6 +744,51 @@ function nextPush(state, now, pool, history, rng, userId) {
 		};
 	}
 	return null;
+}
+// src/lib/evening.ts
+const EVENING_TIMES = [
+	"18:30",
+	"19:45",
+	"21:00",
+	"22:15",
+	"23:30"
+];
+const EVENING_ID = "evening.";
+const TODO = {
+	both: "move and post a reel",
+	move: "move a little",
+	reel: "post your reel"
+};
+const EASY = {
+	both: "20 pushups count, and a reel is ready on your shelf.",
+	move: "20 pushups or a short walk count.",
+	reel: "One is ready on your shelf."
+};
+const Up = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+function eveningPush(day, sends, now, tz) {
+	if (day.moved && day.reel) return null;
+	const { date, minute } = zoned(now, tz);
+	const n = EVENING_TIMES.findLastIndex((t) => minutes(t) <= minute);
+	if (n < 0 || minute > minutes(EVENING_TIMES[n]) + 45) return null;
+	if (sends.some((s) => {
+		const at = zoned(Date.parse(s.sent_at), tz);
+		return s.template_id.startsWith("evening.") && at.date === date && at.minute >= minutes(EVENING_TIMES[n]);
+	})) return null;
+	const what = day.moved ? "reel" : day.reel ? "move" : "both";
+	const half = day.moved ? "You moved, well done. " : day.reel ? "Your reel is up, well done. " : "";
+	const end = day.free === null ? "Then today counts." : day.free > 0 ? "Or today uses a free day." : "No free days left this month.";
+	const lines = [
+		["Your evening is still open", `${half}Left for today: ${TODO[what]}. ${EASY[what]}`],
+		["Your streak is waiting", `${half}Still to do: ${TODO[what]}. ${EASY[what]}`],
+		["3 hours left for your streak", `${Up(TODO[what])} before midnight. ${EASY[what]}`],
+		["Under 2 hours left", `${Up(TODO[what])} now. ${EASY[what]} ${end}`],
+		["Last call: 30 minutes", `${Up(TODO[what])} right now. ${EASY[what]} ${end}`]
+	];
+	return {
+		id: `${EVENING_ID}${n + 1}.${what}`,
+		title: lines[n][0],
+		body: lines[n][1]
+	};
 }
 // src/lib/nudge-messages.ts
 function group(key, goals, lines, extra = {}) {
@@ -1079,6 +1124,7 @@ const FINISHED_AFTER_MIN = 30;
 const PAGE = 1e3;
 const MAX_ROWS = 1e4;
 const PUSH_TTL_S = 7200;
+const EVENING_TTL_S = 3600;
 const MIN_MS = 6e4;
 const short = (id) => id.slice(0, 8);
 const iso = (ms) => new Date(ms).toISOString();
@@ -1316,33 +1362,49 @@ async function runUser(db, uid, subs, now, rng) {
 		kcalLeft: kcalTarget ? kcalTarget - kcalToday : null,
 		friendEvents
 	};
+	const days = await optional("streak_days", async () => {
+		const r = await db.from("streak_days").select("date,moved,reel,free").eq("user_id", uid).gte("date", addDays(today, -3)).lte("date", today);
+		if (r.error) throw new Error(r.error.message);
+		return r.data ?? [];
+	});
+	state.evening = days.length > 0;
+	const row = days.find((d) => d.date === today);
+	const movedToday = [...me.workouts, ...me.activity].some((r) => r.date === today);
+	const evening = state.evening ? eveningPush({
+		moved: row?.moved === true || movedToday,
+		reel: row?.reel === true,
+		free: row?.free ?? null
+	}, sends, now, tz) : null;
 	const history = events.map((e) => ({
 		template_id: e.template_id,
 		sent_at: e.sent_at,
 		logged_after: e.logged_after,
 		user_id: uid
 	}));
-	const push = nextPush(state, now, POOL, history, rng, uid);
-	if (!push) return `${short(uid)}: nothing due`;
+	const push = evening ? null : nextPush(state, now, POOL, history, rng, uid);
+	if (!push && !evening) return `${short(uid)}: nothing due`;
 	const sentToday = events.filter((e) => zoned(Date.parse(e.sent_at), tz).date === today).length;
-	if (sentToday >= MAX_PER_DAY) return `${short(uid)}: daily guard (${sentToday})`;
-	const last = await db.from("notification_events").select("sent_at").eq("user_id", uid).order("sent_at", { ascending: false }).limit(1);
+	if (!evening && sentToday >= MAX_PER_DAY) return `${short(uid)}: daily guard (${sentToday})`;
+	let lastQ = db.from("notification_events").select("sent_at").eq("user_id", uid);
+	if (evening) lastQ = lastQ.like("template_id", `${EVENING_ID}%`);
+	const last = await lastQ.order("sent_at", { ascending: false }).limit(1);
 	if (last.error) throw new Error(`race check: ${last.error.message}`);
 	const lastAt = Date.parse((last.data ?? [])[0]?.sent_at ?? "");
 	if (Number.isFinite(lastAt) && nowMs - lastAt < RACE_GAP_MIN * MIN_MS) return `${short(uid)}: sent by another run`;
-	const goal = push.candidate.goal;
+	const goal = push ? push.candidate.goal : "streak_saver";
+	const templateId = push ? push.template.id : evening.id;
 	const ins = await db.from("notification_events").insert({
 		user_id: uid,
 		goal,
-		template_id: push.template.id,
-		savage: push.template.tone === "savage",
-		friend_id: goal === "friend" ? push.candidate.friendId ?? null : null
+		template_id: templateId,
+		savage: push?.template.tone === "savage",
+		friend_id: goal === "friend" ? push?.candidate.friendId ?? null : null
 	}).select("id").single();
 	if (ins.error) throw new Error(`insert event: ${ins.error.message}`);
 	const eventId = ins.data.id;
 	const payload = JSON.stringify({
-		title: push.title,
-		body: push.body,
+		title: (push ?? evening).title,
+		body: (push ?? evening).body,
 		url: "./",
 		event_id: eventId,
 		tag: `apoy-${goal}`,
@@ -1357,7 +1419,10 @@ async function runUser(db, uid, subs, now, rng) {
 				p256dh: s.p256dh,
 				auth: s.auth
 			}
-		}, payload, {
+		}, payload, evening ? {
+			TTL: EVENING_TTL_S,
+			urgency: "high"
+		} : {
 			TTL: PUSH_TTL_S,
 			urgency: "normal"
 		});
@@ -1373,7 +1438,7 @@ async function runUser(db, uid, subs, now, rng) {
 		await db.from("notification_events").delete().eq("id", eventId).eq("user_id", uid);
 		return `${short(uid)}: ${goal} not delivered`;
 	}
-	return `${short(uid)}: sent ${goal} ${push.template.id} to ${delivered}`;
+	return `${short(uid)}: sent ${goal} ${templateId} to ${delivered}`;
 }
 Deno.serve(async (req) => {
 	const secret = Deno.env.get("CRON_SECRET");
