@@ -430,3 +430,11 @@
   color: #fff;
   outline: none;
 }
+
+.capture-ways.two {
+  grid-template-columns: 1fr 1fr;
+}
+
+.capture-scroll > * {
+  flex-shrink: 0;
+}

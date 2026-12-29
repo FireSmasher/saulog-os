@@ -285,6 +285,16 @@ export function rowsFromSnap(id: string, date: string, time: string, foods: Food
     .map((a, n) => toRow({ ...itemFromAi(foods, { ...a, name: a.name.slice(0, 120) }, true), key: id.slice(0, -2) + n.toString(16).padStart(2, '0') }, date, time))
 }
 
+// A saved draft row back on the plate, so he can change it. 'typed' keeps it there when he adds more.
+export function itemFromRow(r: ReturnType<typeof toRow>): PlateItem {
+  const per = (n: number) => (n * 100) / r.grams
+  return {
+    key: r.id, name: r.name, grams: r.grams, source: 'typed',
+    per100: { kcal: per(r.kcal), protein: per(r.protein), carb: per(r.carb), fat: per(r.fat) },
+    gramsGuess: r.notes.includes('grams guessed'), nutritionGuess: r.notes.includes('AI estimate'),
+  }
+}
+
 export function itemNumbers(i: PlateItem): Per100 {
   const f = i.grams / 100
   return {

@@ -750,22 +750,21 @@ button.list-end {
 }
 
 .snap {
-  display: flex;
-  gap: 12px;
+  display: grid;
+  gap: 10px;
 }
 
-.snap img {
-  width: 84px;
-  height: 84px;
-  flex: none;
-  border-radius: 14px;
+.snap-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 16px;
   object-fit: cover;
 }
 
 .snap-main {
   display: grid;
   gap: 6px;
-  flex: 1;
   min-width: 0;
 }
 
@@ -776,4 +775,5 @@ button.list-end {
 
 .snap-answer .btn {
   flex: 1;
+  padding-inline: 8px;
 }

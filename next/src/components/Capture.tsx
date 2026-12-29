@@ -5,6 +5,7 @@ import {
   findBarcode,
   foodsFromHistory,
   itemFromFood,
+  itemFromRow,
   itemFromSaid,
   itemNumbers,
   parseSpoken,
@@ -13,7 +14,7 @@ import {
   type Food,
   type PlateItem,
 } from '../lib/plate'
-import { askAi, loadLibrary, lookupBarcodeLive, preparePhoto, saveMeal, type Photo } from '../lib/capture'
+import { askAi, loadLibrary, lookupBarcodeLive, preparePhoto, saveMeal, type Photo, type Snap } from '../lib/capture'
 import { BarcodeIcon, CameraIcon, CloseIcon, MicIcon, MinusIcon, PlusIcon, SearchIcon } from './Icons'
 
 export type CaptureMode = 'photo' | 'voice' | 'scan' | 'search' | 'plate'
@@ -21,6 +22,7 @@ export type CaptureMode = 'photo' | 'voice' | 'scan' | 'search' | 'plate'
 type Props = {
   mode: CaptureMode
   initialFile?: File
+  snap?: Snap // a photo meal he is correcting: keeps its own time
   history: FoodLog[]
   usual: Usual[]
   onUsual: (u: Usual) => void
@@ -116,12 +118,12 @@ function GramsStepper({ value, onChange }: { value: number; onChange: (g: number
   )
 }
 
-export function Capture({ mode, initialFile, history, usual, onUsual, onClose, onLogged, saveRows = saveMeal }: Props) {
+export function Capture({ mode, initialFile, snap, history, usual, onUsual, onClose, onLogged, saveRows = saveMeal }: Props) {
   const [library, setLibrary] = useState<Food[]>([])
   const mine = useMemo(() => foodsFromHistory(history), [history])
   const foods = useMemo(() => [...mine, ...library], [mine, library])
 
-  const [items, setItems] = useState<PlateItem[]>([])
+  const [items, setItems] = useState<PlateItem[]>(() => (snap?.rows ?? []).map(itemFromRow))
   const [photo, setPhoto] = useState<Photo | null>(null)
   const [transcript, setTranscript] = useState('')
   const [heard, setHeard] = useState('')
@@ -309,7 +311,7 @@ export function Capture({ mode, initialFile, history, usual, onUsual, onClose, o
     if (!items.length || blocked || saving) return
     setSaving(true)
     try {
-      const rows = await saveRows(items, localDate(), timeFor(when), photo)
+      const rows = await saveRows(items, snap?.date ?? localDate(), snap?.time ?? timeFor(when), photo)
       onLogged(rows)
     } catch {
       setStatus('Not saved. Check your connection and tap Log again.')
@@ -318,20 +320,24 @@ export function Capture({ mode, initialFile, history, usual, onUsual, onClose, o
   }
 
   return (
-    <div className="capture" role="dialog" aria-label="Log a meal">
+    <div className="capture" role="dialog" aria-label={snap ? 'What was it?' : 'Log a meal'}>
       <div className="capture-scroll">
         <header className="capture-head">
-          <h1 className="header-title">Log a meal</h1>
+          <h1 className="header-title">{snap ? 'What was it?' : 'Log a meal'}</h1>
           <button className="icon-btn" aria-label="Close" onClick={onClose}>
             <CloseIcon />
           </button>
         </header>
 
-        <div className="capture-ways">
-          <button className="capture-way" onClick={() => fileRef.current?.click()}>
-            {photo ? <img src={photo.preview} alt="" className="capture-thumb" /> : <CameraIcon />}
-            <span>{photo ? 'New photo' : 'Photo'}</span>
-          </button>
+        {snap?.photo && <img src={snap.photo} alt="Your meal" className="snap-photo" />}
+
+        <div className={snap ? 'capture-ways two' : 'capture-ways'}>
+          {!snap && (
+            <button className="capture-way" onClick={() => fileRef.current?.click()}>
+              {photo ? <img src={photo.preview} alt="" className="capture-thumb" /> : <CameraIcon />}
+              <span>{photo ? 'New photo' : 'Photo'}</span>
+            </button>
+          )}
           <button
             className={listening ? 'capture-way capture-talk on' : 'capture-way capture-talk'}
             onPointerDown={(e) => {
@@ -441,7 +447,7 @@ export function Capture({ mode, initialFile, history, usual, onUsual, onClose, o
           </section>
         )}
 
-        {items.length === 0 && !busy && usual.length > 0 && (
+        {!snap && items.length === 0 && !busy && usual.length > 0 && (
           <section aria-label="Usual foods">
             <h2 className="section-label">Your usual foods, one tap</h2>
             <div className="usual-row">
@@ -456,7 +462,7 @@ export function Capture({ mode, initialFile, history, usual, onUsual, onClose, o
           </section>
         )}
 
-        {items.length === 0 && !busy && (
+        {!snap && items.length === 0 && !busy && (
           <p className="small muted capture-hint">
             Snap the plate, then hold the mic and say the grams. Scan packets. Everything lands on one plate.
           </p>
@@ -464,13 +470,15 @@ export function Capture({ mode, initialFile, history, usual, onUsual, onClose, o
       </div>
 
       <footer className="capture-foot glass">
-        <div className="when" role="group" aria-label="When">
-          {WHEN.map((w) => (
-            <button key={w.id} className={when === w.id ? 'when-chip on' : 'when-chip'} onClick={() => setWhen(w.id)}>
-              {w.label}
-            </button>
-          ))}
-        </div>
+        {!snap && (
+          <div className="when" role="group" aria-label="When">
+            {WHEN.map((w) => (
+              <button key={w.id} className={when === w.id ? 'when-chip on' : 'when-chip'} onClick={() => setWhen(w.id)}>
+                {w.label}
+              </button>
+            ))}
+          </div>
+        )}
         <button className="btn log-btn" disabled={!items.length || blocked || saving || busy} onClick={log}>
           {saving
             ? 'Saving'

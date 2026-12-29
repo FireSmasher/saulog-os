@@ -20,6 +20,7 @@ import {
 import { HISTORY_DAYS, type KainData } from '../lib/food'
 import { gain as gainOf, rewards as rewardsFrom, summarise, withOneStreak, type Gain, type MoveDay } from '../lib/rewards'
 import { Bar, JustLogged, Milestone, StreakSheet } from './Rewards'
+import { toRow, type PlateItem } from '../lib/plate'
 import type { confirmSnap, dropSnap, openSnaps, saveMeal, Snap, snapMeal } from '../lib/capture'
 import { saveOnce } from '../lib/save-once'
 import { storedUser, userKey } from '../lib/user-store'
@@ -105,7 +106,7 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
   const [now, setNow] = useState(() => new Date())
   const [sheet, setSheet] = useState<Sheet>(null)
   const [afterSheet, setAfterSheet] = useState<Sheet>(null)
-  const [capture, setCapture] = useState<{ mode: CaptureMode; file?: File } | null>(() => {
+  const [capture, setCapture] = useState<{ mode: CaptureMode; file?: File; snap?: Snap } | null>(() => {
     // Dev only: ?demo&capture=voice opens the capture screen for screenshots.
     const m = import.meta.env.DEV ? new URLSearchParams(location.search).get('capture') : null
     return m ? { mode: m as CaptureMode } : null
@@ -167,10 +168,21 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
     setSnaps((l) => l.filter((s) => !ok.some((x) => x.id === s.id)))
     const rows = done.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
     if (ok.length < list.length) onToast('Not all saved. Check your connection and tap again.')
-    if (!rows.length) return
+    if (rows.length) snapLogged(rows, ok.length === list.length)
+  }
+
+  function snapLogged(rows: FoodLog[], all = true) {
     if (rows.every((r) => r.date === today)) return logged(rows)
+    setCapture(null)
     applyRows(rows)
-    if (ok.length === list.length) onToast('Logged on the day you ate it')
+    if (all) onToast('Logged on the day you ate it')
+  }
+
+  // He changed what it was: his plate is what gets logged, at the photo's own time.
+  async function saveChanged(snap: Snap, items: PlateItem[]) {
+    const rows = await api.snaps.yes({ ...snap, rows: items.map((i) => toRow(i, snap.date, snap.time)) })
+    setSnaps((l) => l.filter((s) => s.id !== snap.id))
+    return rows
   }
 
   async function undoRows(rows: FoodLog[]) {
@@ -245,7 +257,11 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
   useEffect(() => {
     if (!reading) return
     const t = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void api.snaps.open().then(setSnaps, () => {})
+      if (document.visibilityState === 'visible') void api.snaps.open().then(
+          // Keep the photo links it already has, or every photo reloads.
+          (l) => setSnaps((old) => l.map((s) => ({ ...s, photo: old.find((o) => o.id === s.id)?.photo || s.photo }))),
+          () => {},
+        )
     }, 5000)
     return () => window.clearInterval(t)
   }, [api, reading])
@@ -388,7 +404,7 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
           <h2 className="card-title">Did you eat this?</h2>
           {snaps.map((s) => (
             <div key={s.id} className="snap">
-              {s.photo && <img src={s.photo} alt="" />}
+              {s.photo && <img src={s.photo} alt="Your meal" className="snap-photo" />}
               <div className="snap-main">
                 <b>
                   {s.date === today ? '' : `${s.date === addDays(today, -1) ? 'Yesterday' : s.date} `}
@@ -405,6 +421,9 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
                 <div className="snap-answer">
                   <button className="btn btn-out" disabled={answering} onClick={() => void answer([s], false)}>
                     {s.rows?.length ? 'No' : 'Remove'}
+                  </button>
+                  <button className="btn btn-out" disabled={answering} onClick={() => setCapture({ mode: 'plate', snap: s })}>
+                    {s.rows?.length ? 'Change' : 'Type it'}
                   </button>
                   {!!s.rows?.length && (
                     <button className="btn" disabled={answering} onClick={() => void answer([s], true)}>
@@ -553,12 +572,13 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
         <Capture
           mode={capture.mode}
           initialFile={capture.file}
+          snap={capture.snap}
           history={data.history}
           usual={view.usual}
           onUsual={(u) => void logUsual([u])}
-          saveRows={api.saveMeal}
+          saveRows={capture.snap ? (items) => saveChanged(capture.snap!, items) : api.saveMeal}
           onClose={() => setCapture(null)}
-          onLogged={logged}
+          onLogged={capture.snap ? (rows) => snapLogged(rows) : logged}
         />
         </Suspense>
       )}

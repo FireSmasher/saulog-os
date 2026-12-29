@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { rowsFromSnap,
+import { itemFromRow, rowsFromSnap,
   barcodeVariants,
   findBarcode,
   foodsFromHistory,
@@ -99,5 +99,8 @@ test('a snapped meal: same ids on a repeat, bad numbers dropped, his own food on
   assert.deepEqual(rows.map((r) => [r.name, r.kcal]), [['Rice', 260], ['Rice cakes', 760]])
   assert.deepEqual(rowsFromSnap(id, '2026-12-29', '13:00', mine, list).map((r) => r.id), rows.map((r) => r.id))
   assert.notEqual(rows[0].id, rows[1].id)
+  // Change: back on the plate with the same id and numbers, and half the grams is half the kcal.
+  const back = itemFromRow(rows[0])
+  assert.deepEqual([back.key, itemNumbers(back).kcal, itemNumbers({ ...back, grams: 100 }).kcal], [rows[0].id, 260, 130])
   assert.deepEqual(rowsFromSnap(id, '2026-12-29', '13:00', mine, null), [])
 })

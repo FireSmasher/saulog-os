@@ -78,7 +78,7 @@ const toBlob = (c: HTMLCanvasElement, q: number) =>
 export async function preparePhoto(file: File): Promise<Photo> {
   const big = await drawScaled(file, 1024)
   const ai = big.toDataURL('image/jpeg', 0.8).split(',')[1]
-  const small = await drawScaled(file, 320)
+  const small = await drawScaled(file, 800)
   const thumb = await toBlob(small, 0.75)
   return { ai, thumb, preview: URL.createObjectURL(thumb) }
 }
