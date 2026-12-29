@@ -18,14 +18,14 @@
   padding: 0 14px;
   border-radius: var(--r-pill);
   border: 1px solid var(--out-line);
-  background: var(--chip);
+  background: none;
   color: var(--ink);
   font: 600 14px/1 var(--font);
 }
 
 .move-chip.on {
   background: var(--ink);
-  color: var(--surface);
+  color: var(--field);
   border-color: transparent;
 }
 
@@ -41,16 +41,16 @@
   gap: 6px;
   height: 48px;
   padding: 0 12px;
-  border-radius: 14px;
+  border-radius: 12px;
   border: 1px solid var(--input-line);
-  background: var(--surface);
+  background: none;
   flex: 1;
   min-width: 0;
 }
 
 .move-field:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--focus);
 }
 
 .move-field input {

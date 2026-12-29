@@ -29,6 +29,13 @@ export function weightTrend(rows: WeightRow[], today: string): { avg: number | n
   return { avg: a, change: a !== null && b !== null ? Math.round((a - b) * 10) / 10 : null, last }
 }
 
+// The line on the page: for every weigh-in day the average of the seven days up to it.
+export function weekLine(rows: WeightRow[]): WeightRow[] {
+  return [...new Set(rows.map((r) => r.date))].sort().flatMap((date) => {
+    const avg = weightTrend(rows.filter((r) => r.date <= date), date).avg
+    return avg === null ? [] : [{ date, time: '', kg: avg, source: null }]
+  })
+}
 
 // The form starts at the moment he opens it, not when the app was opened.
 export const newWeighIn = (now = new Date()) => ({ date: localDate(now), time: localTime(now).slice(0, 5) })

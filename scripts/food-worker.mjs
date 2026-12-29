@@ -20,12 +20,13 @@ Rules:
 - Name foods plainly as they would appear in a food database, in English, with the state when it matters (for example "Rice, cooked", "Chicken breast, raw", "Olive oil").
 - Nutrition is per 100 g of the food as eaten, from typical database values. Be realistic; do not round to zero.
 - Do not repeat foods listed as already on the plate.
+- x and y: where the middle of that food is on the photo, in percent (0 to 100) from the left and from the top. 0 and 0 when it is not on the photo.
 - Use one entry per food. If there is no food, return an empty list.`
 
 const n = { type: 'number' }
 const food = {
   name: { type: 'string' }, grams: n, grams_said: { type: 'boolean' }, kcal_100g: n,
-  protein_100g: n, carb_100g: n, fat_100g: n, seen_in_photo: { type: 'boolean' },
+  protein_100g: n, carb_100g: n, fat_100g: n, seen_in_photo: { type: 'boolean' }, x: n, y: n,
 }
 const FORMAT = {
   type: 'object', required: ['items'],

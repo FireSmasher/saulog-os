@@ -127,16 +127,6 @@ export function SnowIcon({ className }: IconProps) {
   )
 }
 
-export function MedalIcon({ className }: IconProps) {
-  return (
-    <svg {...base} className={className}>
-      <path d="M8 3l2.5 6M16 3l-2.5 6" />
-      <circle cx="12" cy="15" r="5.5" />
-      <path d="M12 12.4l.9 1.8 2 .3-1.45 1.4.35 2-1.8-.95-1.8.95.35-2L9.1 14.5l2-.3Z" />
-    </svg>
-  )
-}
-
 export function ClockIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className}>
@@ -158,6 +148,60 @@ export function PlayIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className}>
       <path d="M8 5l11 7-11 7Z" />
+    </svg>
+  )
+}
+
+export function TypeIcon({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M4 20l1-4L16 5l3 3L8 19Z" />
+    </svg>
+  )
+}
+
+export function BowlIcon({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M3 11h18a9 9 0 0 1-5.5 8.3V21h-7v-1.7A9 9 0 0 1 3 11Z" />
+      <path d="M9 7.5c0-1.5 1.5-1.5 1.5-3M14 7.5c0-1.5 1.5-1.5 1.5-3" />
+    </svg>
+  )
+}
+
+export function CalendarIcon({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <rect x="4" y="5" width="16" height="15.5" rx="2.5" />
+      <path d="M4 10h16M8.5 3v4M15.5 3v4" />
+    </svg>
+  )
+}
+
+export function WalkIcon({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <circle cx="13" cy="4" r="1.8" />
+      <path d="M12.5 8.5 11 14l3 3 1 4.5M11 14l-1.5 4L7 21.5M12.5 8.5 9 10.5 8 14M12.5 8.5l2.5 3.5 3 1" />
+    </svg>
+  )
+}
+
+export function RunIcon({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <circle cx="15.5" cy="4" r="1.8" />
+      <path d="M13.5 8 10.5 13.5l4 2.5-1 5.5M10.5 13.5 8.5 17H4M13.5 8 9 7.5 6.5 11M13.5 8l2.5 3.5 4-.5" />
+    </svg>
+  )
+}
+
+export function BikeIcon({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <circle cx="5.5" cy="16.5" r="3.7" />
+      <circle cx="18.5" cy="16.5" r="3.7" />
+      <path d="M5.5 16.5 9 9.5h6.5l3 7M9 9.5l3.5 7h-7M12.5 16.5l3-7L14.5 6H17M7.5 7h3" />
     </svg>
   )
 }

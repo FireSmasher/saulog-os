@@ -113,13 +113,20 @@ function itemFromAi(foods, a, strict = false) {
 }
 function rowsFromSnap(id, date, time, foods, ai) {
 	const ok = (n, max) => typeof n === "number" && n >= 0 && n <= max;
-	return (Array.isArray(ai) ? ai : []).filter((a) => a && typeof a.name === "string" && a.name.trim() && ok(a.grams, 3e3) && a.grams >= 1 && ok(a.kcal_100g, 900) && ok(a.protein_100g, 100) && ok(a.carb_100g, 100) && ok(a.fat_100g, 100)).slice(0, 30).map((a, n) => toRow({
-		...itemFromAi(foods, {
-			...a,
-			name: a.name.slice(0, 120)
-		}, true),
-		key: id.slice(0, -2) + n.toString(16).padStart(2, "0")
-	}, date, time));
+	return (Array.isArray(ai) ? ai : []).filter((a) => a && typeof a.name === "string" && a.name.trim() && ok(a.grams, 3e3) && a.grams >= 1 && ok(a.kcal_100g, 900) && ok(a.protein_100g, 100) && ok(a.carb_100g, 100) && ok(a.fat_100g, 100)).slice(0, 30).map((a, n) => {
+		const name = a.name.trim().slice(0, 120).replaceAll("|", " ");
+		const at = ok(a.x, 100) && ok(a.y, 100) && (a.x || a.y) ? [Math.round(a.x), Math.round(a.y)] : void 0;
+		const key = id.slice(0, -2) + n.toString(16).padStart(2, "0");
+		return toRow({
+			...itemFromAi(foods, {
+				...a,
+				name
+			}, true),
+			key,
+			read: `${name} ${Math.round(a.grams)}`,
+			at
+		}, date, time);
+	});
 }
 function itemNumbers(i) {
 	const f = i.grams / 100;
@@ -138,7 +145,7 @@ function sourceNote(i) {
 	if (i.source === "search") parts.push("search");
 	if (i.gramsGuess) parts.push("grams guessed");
 	if (i.nutritionGuess) parts.push("AI estimate");
-	return `saulog-next: ${parts.join(", ")}`;
+	return `saulog-next: ${parts.join(", ")}${i.read ? ` | read ${i.read}` : ""}${i.at ? ` | at ${i.at.join(" ")}` : ""}`;
 }
 function toRow(i, date, time) {
 	const n = itemNumbers(i);
@@ -159,7 +166,7 @@ function toRow(i, date, time) {
 	};
 }
 // src/lib/log-row.ts
-const COLUMNS = "id, date, time, name, grams, kcal, protein, carb, fat, is_restaurant, item_type, item_id";
+const COLUMNS = "id, date, time, name, grams, kcal, protein, carb, fat, is_restaurant, item_type, item_id, notes";
 function toLog(r) {
 	return {
 		id: String(r.id),
@@ -173,7 +180,8 @@ function toLog(r) {
 		fat: Number(r.fat),
 		is_restaurant: Boolean(r.is_restaurant),
 		item_type: r.item_type == null ? null : String(r.item_type),
-		item_id: r.item_id == null ? null : String(r.item_id)
+		item_id: r.item_id == null ? null : String(r.item_id),
+		notes: String(r.notes ?? "")
 	};
 }
 // ../supabase/functions/food-parse/index.ts

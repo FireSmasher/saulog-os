@@ -15,6 +15,7 @@ export type FoodLog = {
   is_restaurant: boolean
   item_type: string | null
   item_id: string | null
+  notes?: string // how the numbers came about, see sourceNote in plate.ts
 }
 
 export type SlotId = 'breakfast' | 'lunch' | 'dinner'
@@ -60,20 +61,39 @@ export function addDays(date: string, n: number): string {
 
 // ---------- Totals and meals ----------
 
-export type Totals = { kcal: number; protein: number }
+export type Totals = { kcal: number; protein: number; carb: number; fat: number }
 
 export function totals(logs: FoodLog[]): Totals {
-  return logs.reduce((t, l) => ({ kcal: t.kcal + l.kcal, protein: t.protein + l.protein }), { kcal: 0, protein: 0 })
+  return logs.reduce(
+    (t, l) => ({ kcal: t.kcal + l.kcal, protein: t.protein + l.protein, carb: t.carb + l.carb, fat: t.fat + l.fat }),
+    { kcal: 0, protein: 0, carb: 0, fat: 0 },
+  )
 }
 
-export type Meal = { id: SlotId; label: string; logs: FoodLog[]; totals: Totals }
+// What he would call it: a shake at 16:00 is a snack, not dinner.
+export function mealName(time: string): 'Breakfast' | 'Lunch' | 'Snack' | 'Dinner' {
+  const m = minutes(time)
+  if (m >= 4 * 60 && m < 11 * 60) return 'Breakfast'
+  if (m >= 11 * 60 && m < 15 * 60) return 'Lunch'
+  if (m >= 17.5 * 60 && m < 22 * 60) return 'Dinner'
+  return 'Snack'
+}
 
-export function meals(todayLogs: FoodLog[]): Meal[] {
-  const sorted = [...todayLogs].sort((a, b) => dayOrder(a.time) - dayOrder(b.time))
-  return SLOTS.map((s) => {
-    const logs = sorted.filter((l) => slotOf(l.time) === s.id)
-    return { id: s.id, label: s.label, logs, totals: totals(logs) }
-  }).filter((m) => m.logs.length > 0)
+export type Meal = { id: string; label: string; time: string; logs: FoodLog[]; totals: Totals }
+
+const SAME_MEAL_MIN = 20
+
+// One meal is what he logged within 20 minutes of each other, oldest first.
+export function meals(logs: FoodLog[]): Meal[] {
+  const out: Meal[] = []
+  for (const l of [...logs].sort((a, b) => dayOrder(a.time) - dayOrder(b.time))) {
+    const label = mealName(l.time)
+    const last = out.at(-1)
+    const gap = last ? minutes(l.time) - minutes(last.logs.at(-1)!.time) : -1 // below 0: 23:50, then 00:05 of the night before
+    if (last && gap >= 0 && gap <= SAME_MEAL_MIN) last.logs.push(l)
+    else out.push({ id: `${label}-${l.time}`, label, time: l.time, logs: [l], totals: totals([]) })
+  }
+  return out.map((m) => ({ ...m, totals: totals(m.logs) }))
 }
 
 // After-midnight snacks sort after the evening, not before breakfast.
@@ -199,6 +219,20 @@ export function usualFoods(history: FoodLog[], slot: SlotId | null, today: strin
 // The meal he usually has here: the foods he logged on at least half of the days he ate it.
 export function usualMeal(usual: Usual[], days: number): Usual[] {
   return usual.filter((u) => u.count * 2 >= days)
+}
+
+// "Your usual snack?": the foods he had on at least half of his days within 90 minutes of this
+// time of day, unless he already logged something around now.
+export type UsualNow = { label: string; time: string; foods: Usual[] }
+export function usualNow(history: FoodLog[], today: string, now: string): UsualNow | null {
+  const at = dayOrder(now)
+  const near = history.filter((l) => Math.abs(dayOrder(l.time) - at) <= 90)
+  if (near.some((l) => l.date === today)) return null
+  const days = new Set(history.filter((l) => l.date < today).map((l) => l.date)).size
+  const foods = usualFoods(near, null, today).filter((u) => u.count >= 3 && u.count * 2 >= days)
+  if (!foods.length) return null
+  const time = Math.round(median(near.filter((l) => foods.some((u) => u.key === l.name.trim().toLowerCase())).map((l) => dayOrder(l.time))) / 5) * 5
+  return { label: mealName(hhmm(time)).toLowerCase(), time: hhmm(time), foods }
 }
 
 // ---------- Formatting ----------

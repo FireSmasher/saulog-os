@@ -44,6 +44,25 @@ function addDays(date, n) {
 	const [y, m, d] = date.split("-").map(Number);
 	return localDate(new Date(y, m - 1, d + n, 12));
 }
+const PLAN_DAYS = [
+	5,
+	8,
+	9,
+	10,
+	11,
+	15,
+	17,
+	19,
+	22,
+	23,
+	24,
+	26,
+	31
+].map((d) => `2027-01-${String(d).padStart(2, "0")}`);
+const PLAN_OWNER = 1361713682;
+const fingerprint = (id) => [...id].reduce((h, c) => h * 31 + c.charCodeAt(0) >>> 0, 7);
+const hasPlan = (uid) => fingerprint(uid) === PLAN_OWNER;
+const plannedRest = (date) => date > "2027-01-05" && date < PLAN_DAYS.at(-1) && !PLAN_DAYS.includes(date);
 Object.values({
 	"Full Body": [
 		{
@@ -277,9 +296,13 @@ function moveXp(m) {
 }
 const MILESTONES = [
 	7,
+	14,
 	30,
+	50,
 	100,
-	365
+	200,
+	365,
+	500
 ];
 function milestoneXp(streakDay) {
 	let xp = 0;
@@ -302,54 +325,89 @@ function levelFor(xp) {
 		cost: 125 * level
 	};
 }
-function rewards({ days, workoutDays = /* @__PURE__ */ new Set(), restDays = /* @__PURE__ */ new Set(), activity = /* @__PURE__ */ new Map(), steps = /* @__PURE__ */ new Map(), today, proteinTarget, extraXp = 0 }) {
-	const byDate = new Map(days.map((d) => [d.date, d]));
-	const counted = (date) => byDate.has(date) || workoutDays.has(date) || restDays.has(date) || activity.has(date);
-	const allDates = [
-		...byDate.keys(),
-		...workoutDays,
-		...restDays,
-		...activity.keys()
-	].filter((d) => d <= today).sort();
-	const empty = {
-		streak: 0,
-		best: 0,
-		freezes: 0,
-		frozen: /* @__PURE__ */ new Set(),
-		xp: 0,
-		level: levelFor(0),
-		todayCounts: false
-	};
-	if (!allDates.length) return empty;
+function walk({ plan, counted, worked, first, today }, onDay) {
 	let streak = 0;
 	let best = 0;
 	let freezes = 0;
-	let xp = 0;
+	let clean = 0;
+	let lost = null;
+	let todayCounts = false;
 	const frozen = /* @__PURE__ */ new Set();
-	for (let day = allDates[0]; day <= today; day = addDays(day, 1)) {
-		const isToday = day === today;
-		if (counted(day)) {
-			streak++;
+	const rested = /* @__PURE__ */ new Set();
+	const yesterday = addDays(today, -1);
+	for (let day = first; day <= today; day = addDays(day, 1)) {
+		const back = lost && lost.day === addDays(day, -1) && worked(day) ? lost.streak : 0;
+		if (counted(day) || plan && streak > 0 && plannedRest(day)) {
+			streak = back ? back + 1 : streak + 1;
+			if (back) lost = null;
+			clean++;
+			if (!counted(day)) rested.add(day);
 			best = Math.max(best, streak);
-			xp += dayXp(byDate.get(day), proteinTarget, workoutDays.has(day)) + moveXp({
-				minutes: activity.get(day)?.minutes ?? 0,
-				steps: Math.max(activity.get(day)?.steps ?? 0, steps.get(day) ?? 0)
-			}) + milestoneXp(streak);
-			if (streak % 7 === 0) freezes = Math.min(2, freezes + 1);
-		} else if (isToday) {} else if (freezes > 0 && streak > 0) {
+			if (MILESTONES.includes(streak)) freezes++;
+			if (day === today) todayCounts = true;
+			onDay?.(day, streak);
+		} else if (day === today) {} else if (freezes > 0 && streak > 0) {
 			freezes--;
+			clean = 0;
 			frozen.add(day);
-		} else streak = 0;
+		} else {
+			if (streak > 0) lost = {
+				day,
+				streak
+			};
+			streak = 0;
+			clean = 0;
+		}
 	}
-	xp += extraXp;
 	return {
 		streak,
 		best,
 		freezes,
 		frozen,
+		rested,
+		todayCounts,
+		gold: clean >= 7,
+		winBack: lost?.day === yesterday ? lost.streak : null
+	};
+}
+function rewards({ plan = false, days, workoutDays = /* @__PURE__ */ new Set(), restDays = /* @__PURE__ */ new Set(), activity = /* @__PURE__ */ new Map(), steps = /* @__PURE__ */ new Map(), today, proteinTarget, extraXp = 0 }) {
+	const byDate = new Map(days.map((d) => [d.date, d]));
+	const worked = (date) => workoutDays.has(date) || activity.has(date);
+	const counted = (date) => byDate.has(date) || restDays.has(date) || worked(date);
+	const first = [
+		...byDate.keys(),
+		...workoutDays,
+		...restDays,
+		...activity.keys()
+	].filter((d) => d <= today).sort()[0];
+	if (!first) return {
+		streak: 0,
+		best: 0,
+		freezes: 0,
+		frozen: /* @__PURE__ */ new Set(),
+		rested: /* @__PURE__ */ new Set(),
+		xp: 0,
+		level: levelFor(0),
+		todayCounts: false,
+		gold: false,
+		winBack: null
+	};
+	let xp = extraXp;
+	return {
+		...walk({
+			plan,
+			counted,
+			worked,
+			first,
+			today
+		}, (day, streak) => {
+			xp += dayXp(byDate.get(day), proteinTarget, workoutDays.has(day)) + moveXp({
+				minutes: activity.get(day)?.minutes ?? 0,
+				steps: Math.max(activity.get(day)?.steps ?? 0, steps.get(day) ?? 0)
+			}) + milestoneXp(streak);
+		}),
 		xp,
-		level: levelFor(xp),
-		todayCounts: counted(today)
+		level: levelFor(xp)
 	};
 }
 // src/lib/nudge.ts
@@ -551,6 +609,34 @@ function workoutDue(plan, today) {
 const fmtNum = (n) => Math.round(n).toLocaleString("en-GB");
 const firstName = (name) => (name.trim().split(/\s+/)[0] ?? "").slice(0, 12);
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+function friendNews(state, nowMs, sentToday) {
+	const out = [];
+	const friendToday = sentToday.filter((s) => s.goal === "friend");
+	const blockedAll = friendToday.some((s) => !s.friend_id);
+	const done = new Set(friendToday.map((s) => s.friend_id));
+	const events = [...state.friendEvents ?? []].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+	for (const e of events) {
+		const at = Date.parse(e.at);
+		if (blockedAll || done.has(e.friend_id) || at > nowMs || nowMs - at > 180 * MIN_MS$1) continue;
+		const vars = { friend: firstName(e.friend) };
+		if (e.kind === "workout_done") {
+			if (!e.session) continue;
+			vars.session = e.session;
+		} else if (e.kind === "streak_milestone") {
+			if (!e.streak || !(MILESTONES.includes(e.streak) || e.streak % 100 === 0)) continue;
+			vars.friendStreak = String(e.streak);
+		}
+		done.add(e.friend_id);
+		out.push({
+			goal: "friend",
+			vars,
+			phase: "normal",
+			event: e.kind,
+			friendId: e.friend_id
+		});
+	}
+	return out;
+}
 function candidates(state, now) {
 	const tz = state.tz ?? "Europe/Berlin";
 	const nowMs = now.getTime();
@@ -563,11 +649,12 @@ function candidates(state, now) {
 	if (lastSend && nowMs - lastSend.at < 60 * MIN_MS$1) return [];
 	const logs = state.logs.filter((l) => instantOf(l.date, l.time, tz) <= nowMs);
 	const lastLog = Math.max(-Infinity, ...logs.map((l) => instantOf(l.date, l.time, tz)));
-	const unacted = sends.filter((s) => s.at > lastLog && s.goal !== "friend" && !s.template_id.startsWith("evening."));
+	const unacted = sends.filter((s) => s.at > lastLog && s.goal !== "friend");
 	const firstUnactedDate = unacted.length ? zoned(unacted[0].at, tz).date : today;
 	const day = daysBetween(firstUnactedDate, today) + 1;
 	const sentToday = sends.filter((s) => zoned(s.at, tz).date === today);
 	const habits = habitTimes(logs, today);
+	if (state.friendsOnly) return friendNews(state, nowMs, sentToday);
 	if (day >= BACKOFF.pauseDay) {
 		if (nowMin < minutes(habits.dinner.time)) return [];
 		const backoffs = unacted.filter((s) => s.goal === "backoff");
@@ -587,14 +674,14 @@ function candidates(state, now) {
 		return [];
 	}
 	const daily = day > 1;
-	if (daily && sentToday.some((s) => !s.template_id.startsWith("evening."))) return [];
+	if (daily && sentToday.length) return [];
 	const phase = daily ? "daily" : "normal";
 	const loggedToday = new Set(logs.filter((l) => l.date === today).map((l) => l.goal));
 	const anyToday = loggedToday.size > 0 || state.restToday === true;
 	const streakVars = state.streak >= 2 ? { streak: String(state.streak) } : {};
 	const out = [];
 	const left = instantOf(addDays(today, 1), "00:00", tz) - nowMs;
-	if (!state.evening && !anyToday && state.streak >= 2 && left <= 108e5) {
+	if (!anyToday && state.streak >= 2 && left <= 108e5) {
 		const n = sentToday.filter((s) => s.goal === "streak_saver").length;
 		if (n === 0 || n === 1 && left <= 36e5) {
 			const hoursLeft = String(Math.min(3, Math.max(1, Math.ceil(left / 36e5))));
@@ -648,32 +735,7 @@ function candidates(state, now) {
 			phase
 		});
 	}
-	if (!daily) {
-		const friendToday = sentToday.filter((s) => s.goal === "friend");
-		const blockedAll = friendToday.some((s) => !s.friend_id);
-		const done = new Set(friendToday.map((s) => s.friend_id));
-		const events = [...state.friendEvents ?? []].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-		for (const e of events) {
-			const at = Date.parse(e.at);
-			if (blockedAll || done.has(e.friend_id) || at > nowMs || nowMs - at > 180 * MIN_MS$1) continue;
-			const vars = { friend: firstName(e.friend) };
-			if (e.kind === "workout_done") {
-				if (!e.session) continue;
-				vars.session = e.session;
-			} else if (e.kind === "streak_milestone") {
-				if (!e.streak || !(MILESTONES.includes(e.streak) || e.streak % 100 === 0)) continue;
-				vars.friendStreak = String(e.streak);
-			}
-			done.add(e.friend_id);
-			out.push({
-				goal: "friend",
-				vars,
-				phase,
-				event: e.kind,
-				friendId: e.friend_id
-			});
-		}
-	}
+	if (!daily) out.push(...friendNews(state, nowMs, sentToday));
 	const lastUnacted = unacted.at(-1)?.goal;
 	return out.filter((c) => {
 		if (c.goal === "friend") return true;
@@ -766,50 +828,191 @@ function nextPush(state, now, pool, history, rng, userId) {
 	}
 	return null;
 }
-// src/lib/evening.ts
-const EVENING_TIMES = [
-	"18:30",
-	"19:45",
-	"21:00",
-	"22:15",
-	"23:30"
-];
-const EVENING_ID = "evening.";
-const TODO = {
-	both: "move and post a reel",
-	move: "move a little",
-	reel: "post your reel"
+// src/lib/alert-messages.ts
+const ALERTS = {
+	meal: [
+		[
+			["Please. One photo.", "{Meal} is close. I will sit here nicely and wait."],
+			["I ironed my salmon for this", "{Meal} soon. Please show me your plate."],
+			["Pretty please, {meal}?", "One photo and I am quiet all day. Promise."],
+			["I am begging with both rice hands", "Show me {meal}. That is all I want in life."],
+			["Do it for the little rice guy", "{Meal} is in half an hour. Take me with you."],
+			["Knock knock. It is me.", "Me who? Me, waiting for a photo of {meal}."],
+			["I dreamed about your {meal}", "Please make the dream come true. One photo."],
+			["Can I come to {meal}?", "I do not eat much. I only look. One photo, please."],
+			["I counted to a thousand", "Now I need something else to count. {Meal}, please."],
+			["Please feed your app", "It is small, it is sushi, and it wants to see {meal}."],
+			["One tiny favour", "Eat {meal}. Photo first. Then I leave you alone."],
+			["I saved you a seat", "Next to me. Bring {meal} and your camera."],
+			["My rice is getting cold", "Warm me up with a photo of {meal}. Please."],
+			["Say cheese. Or rice.", "{Meal} is coming up. Please let me see it."]
+		],
+		[
+			["Oh, so we do not talk now", "Fine. I will just stand here. In my fish."],
+			["You looked at me and ate alone", "I saw nothing. That is the problem. Photo of {meal}."],
+			["I told the soy sauce about you", "It is also disappointed. Show us {meal}."],
+			["Even the wasabi is crying", "And wasabi never cries. One photo of {meal}."],
+			["I am raw fish and still less cold", "Than you today. {Meal}. Photo. Now."],
+			["I will remember this", "I have no brain, only rice. But I will remember. {Meal}?"],
+			["Did the pizza tell you to ignore me?", "It did, right? Show me {meal}."]
+		],
+		[
+			["{Meal}. Photo.", "That is all."],
+			["Still nothing.", "Open. Snap. Done."],
+			["Food?", "Show it."],
+			["One photo.", "Ten seconds."],
+			["Hm.", "{Meal}."],
+			["Waiting.", "You know for what."],
+			["Plate.", "Camera."]
+		]
+	],
+	gym: [
+		[
+			["Please take me to the gym", "I will carry the towel. Half an hour until your usual time."],
+			["The weights asked about you", "Please come. They are lonely and very heavy."],
+			["Pack the bag, please", "It is almost your gym time. I already have my headband on."],
+			["Just one set. Please.", "And then maybe one more. You know how it goes."],
+			["Shoes on? For me?", "Gym time is in half an hour. I believe in you."],
+			["I want to see you win", "Please go. I made a small flag out of nori."],
+			["Your bench is free", "I can feel it in my rice. Please go now."]
+		],
+		[
+			["The bar thinks you moved away", "I had to lie for you. Go and lift it."],
+			["I trained. I am a snack.", "What is your excuse? Gym, half an hour."],
+			["The treadmill laughed at you", "I would not let that stand. Go."],
+			["Your gym card feels used", "Actually it does not. That is the problem."],
+			["Leg day called. You hung up.", "Rude. Call back in person."]
+		],
+		[
+			["Gym.", "Half an hour."],
+			["Bag. Shoes. Go.", "See you after."],
+			["Lift.", "Then rest."],
+			["It is time.", "You know where."],
+			["Weights.", "They wait."]
+		]
+	],
+	last1: [
+		[
+			["Please, not like this", "{streak} in a row and two hours left. One photo saves it."],
+			["I am holding the flame", "My hands are rice. Hurry. {streak} are at stake."],
+			["Do not let {streak} go", "Please. Two hours. Anything you ate today."],
+			["I cannot sleep like this", "Two hours left. One photo and we both sleep well."],
+			["The flame is getting small", "Please blow on it. One photo before midnight."]
+		],
+		[
+			["{streak}. Gone. Because of you.", "Not yet, but I am practising my sad face. Two hours."],
+			["I already wrote the goodbye card", "It is mean. Stop me. Two hours left."],
+			["So {streak} mean nothing to you", "They mean a lot to a small sushi. Two hours."],
+			["I am telling everyone", "That you left me at {streak}. You have two hours."],
+			["Tonight I sleep in the fridge", "Unless you save our {streak}. Two hours."]
+		],
+		[
+			["Two hours.", "{streak}. Your call."],
+			["22:00.", "Nothing logged."],
+			["{streak}.", "Two hours to keep them."],
+			["Clock.", "Ticking."],
+			["Log one thing.", "Then sleep."]
+		]
+	],
+	last2: [[
+		["Minutes left.", "{streak}. One photo."],
+		["Now or never.", "One tap saves {streak}."],
+		["Last call.", "Then the flame goes out."],
+		["Almost midnight.", "{streak} are waiting."],
+		["Quick.", "Anything you ate. Now."]
+	]],
+	freeze: [[
+		["A freeze saved you yesterday", "Your {streak} are safe. My feet are still cold."],
+		["I froze for you", "Yesterday was empty. Your {streak} live on. You owe me soup."],
+		["Brrr. You are welcome.", "One freeze is gone, your {streak} are still here."]
+	]],
+	big: [[
+		["Tomorrow is day {big}", "I am so excited my rice is falling off. Keep going."],
+		["Big day tomorrow: {big}", "I bought a tiny hat. Do not ruin this."],
+		["One more sleep until {big}", "There is a present. I am not allowed to say more."]
+	]],
+	week: [[
+		["Your week is ready", "Seven days of food. I watched all of it twice."],
+		["Sunday show", "Starring: everything you ate this week."],
+		["I made you an album", "Your week, in photos. Come and look."],
+		["Look what we did", "Your week in photos and three numbers."]
+	]],
+	giveup: [[
+		["Okay. I give up.", "I will be quiet now. You know where I live. Come back any time."],
+		["This is my last message", "I am going back into the fridge. The door is open."],
+		["I get it. Goodbye.", "No more alerts from me. One photo and I am back."]
+	]]
 };
-const EASY = {
-	both: "20 pushups count, and a reel is ready on your shelf.",
-	move: "20 pushups or a short walk count.",
-	reel: "One is ready on your shelf."
-};
-const Up = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-function eveningPush(day, sends, now, tz) {
-	if (day.moved && day.reel) return null;
-	const { date, minute } = zoned(now, tz);
-	const n = EVENING_TIMES.findLastIndex((t) => minutes(t) <= minute);
-	if (n < 0 || minute > minutes(EVENING_TIMES[n]) + 45) return null;
-	if (sends.some((s) => {
-		const at = zoned(Date.parse(s.sent_at), tz);
-		return s.template_id.startsWith("evening.") && at.date === date && at.minute >= minutes(EVENING_TIMES[n]);
-	})) return null;
-	const what = day.moved ? "reel" : day.reel ? "move" : "both";
-	const half = day.moved ? "You moved, well done. " : day.reel ? "Your reel is up, well done. " : "";
-	const end = day.free === null ? "Then today counts." : day.free > 0 ? "Or today uses a free day." : "No free days left this month.";
-	const lines = [
-		["Your evening is still open", `${half}Left for today: ${TODO[what]}. ${EASY[what]}`],
-		["Your streak is waiting", `${half}Still to do: ${TODO[what]}. ${EASY[what]}`],
-		["3 hours left for your streak", `${Up(TODO[what])} before midnight. ${EASY[what]}`],
-		["Under 2 hours left", `${Up(TODO[what])} now. ${EASY[what]} ${end}`],
-		["Last call: 30 minutes", `${Up(TODO[what])} right now. ${EASY[what]} ${end}`]
-	];
+// src/lib/alerts.ts
+const ALERT_ID = "day.";
+const QUIET_UNTIL = 420;
+const LAST = [1320, 1425];
+const GAP_MS = 36e5;
+function look(d, now) {
+	const { date, minute } = zoned(now, d.tz);
+	const sends = d.sends.map((s) => ({
+		...s,
+		at: Date.parse(s.sent_at)
+	})).filter((s) => s.at <= now.getTime());
+	const today = sends.filter((s) => zoned(s.at, d.tz).date === date);
+	const sent = (kind) => today.some((s) => s.template_id.startsWith(`${ALERT_ID}${kind}.`));
+	const lastLog = Math.max(-Infinity, ...d.logs.map((l) => instantOf(l.date, l.time, d.tz)).filter((t) => t <= now.getTime()));
+	const ignored = sends.filter((s) => s.at > lastLog && s.goal !== "friend");
+	const first = Math.min(...ignored.map((s) => s.at));
 	return {
-		id: `${EVENING_ID}${n + 1}.${what}`,
-		title: lines[n][0],
-		body: lines[n][1]
+		date,
+		minute,
+		sent,
+		gaveUp: ignored.some((s) => s.template_id.startsWith(`${ALERT_ID}giveup.`)),
+		ignoredDays: ignored.length ? daysBetween(zoned(first, d.tz).date, date) + 1 : 0,
+		n: today.length,
+		full: today.filter((s) => !s.template_id.startsWith(`${ALERT_ID}last`)).length >= 2,
+		tooSoon: sends.some((s) => now.getTime() - s.at < GAP_MS)
 	};
+}
+function dailyAlert(d, now) {
+	const { date, minute, sent, gaveUp, ignoredDays, n, full, tooSoon } = look(d, now);
+	if (minute < QUIET_UNTIL || tooSoon || gaveUp) return null;
+	const say = (kind, goal, vars = {}, url = "./", tone = Math.min(n, 2)) => {
+		const lines = ALERTS[kind][Math.min(tone, ALERTS[kind].length - 1)];
+		const i = daysBetween("2026-01-01", date) % lines.length;
+		const fill = (s) => s.replace(/\{(\w+)\}/g, (all, k) => vars[k] ?? all);
+		return {
+			id: `${ALERT_ID}${kind}.${tone}.${i}`,
+			goal,
+			title: fill(lines[i][0]),
+			body: fill(lines[i][1]),
+			url
+		};
+	};
+	const streak = { streak: d.streak === 1 ? "1 day" : `${d.streak} days` };
+	if (!d.counts && ignoredDays >= 5) return minute >= 720 ? say("giveup", "backoff") : null;
+	if (!d.counts && d.streak > 0) {
+		if (minute >= LAST[1]) return sent("last2") ? null : say("last2", "streak_saver", streak);
+		if (minute >= LAST[0]) return sent("last1") ? null : say("last1", "streak_saver", streak);
+	}
+	if (full || minute >= LAST[0]) return null;
+	if (d.frozeYesterday && minute >= 540 && minute < 720 && !sent("freeze")) return say("freeze", "streak_saver", streak);
+	if (d.bigDay && minute >= 1020 && !sent("big")) return say("big", "streak_saver", { big: String(d.bigDay) });
+	if (weekday(date) === 6 && minute >= 1080 && !sent("week") && d.logs.some((l) => l.goal !== "workout" && l.goal !== "walk" && daysBetween(l.date, date) < 7)) return say("week", "streak_saver", {}, "./?week");
+	const habits = habitTimes(d.logs, date);
+	const due = (g) => {
+		const at = minutes(habits[g].time) - 30;
+		return minute >= at && minute < at + 90;
+	};
+	if (!new Set(d.logs.filter((l) => l.date === date).map((l) => l.goal)).has("workout") && !sent("gym") && due("workout") && workoutDue(trainingDays(d.workouts, date), date)) return say("gym", "workout");
+	if (d.counts) return null;
+	const foodDays = new Set(d.logs.filter((l) => MEAL_GOALS.includes(l.goal)).map((l) => l.date)).size;
+	const meal = MEAL_GOALS.find((m) => due(m) && !(foodDays >= 10 && habits[m].days < 3) && !sends(d, date, m));
+	return meal ? say("meal", meal, {
+		meal,
+		Meal: meal[0].toUpperCase() + meal.slice(1)
+	}) : null;
+}
+const sends = (d, date, goal) => d.sends.some((s) => s.goal === goal && zoned(Date.parse(s.sent_at), d.tz).date === date);
+function friendNewsOk(d, now) {
+	const { minute, gaveUp, ignoredDays, full, tooSoon } = look(d, now);
+	return minute >= QUIET_UNTIL && minute < LAST[0] && !full && !tooSoon && !gaveUp && ignoredDays < 5;
 }
 // src/lib/nudge-messages.ts
 function group(key, goals, lines, extra = {}) {
@@ -1138,14 +1341,14 @@ const SUBJECT = "https://firesmasher.github.io/saulog-os/next/";
 const MAX_USERS = 50;
 const MAX_SUBS_PER_USER = 5;
 const MAX_MATES = 20;
-const MAX_PER_DAY = 8;
+const MAX_PER_DAY = 4;
 const RACE_GAP_MIN = 55;
 const EVENTS_DAYS = 30;
 const FINISHED_AFTER_MIN = 30;
 const PAGE = 1e3;
 const MAX_ROWS = 1e4;
-const PUSH_TTL_S = 7200;
-const EVENING_TTL_S = 3600;
+const PUSH_TTL_S = 3600;
+const LAST_TTL_S = 900;
 const MIN_MS = 6e4;
 const short = (id) => id.slice(0, 8);
 const iso = (ms) => new Date(ms).toISOString();
@@ -1218,8 +1421,9 @@ function moveMap(rows) {
 	}
 	return m;
 }
-function streakFor(p, today, proteinTarget) {
+function streakFor(uid, p, today, proteinTarget) {
 	return rewards({
+		plan: hasPlan(uid),
 		days: summarise(p.food),
 		workoutDays: new Set(p.workouts.map((r) => r.date)),
 		restDays: new Set(p.rest.keys()),
@@ -1279,7 +1483,7 @@ async function crewEvents(db, uid, me, myProtein, now) {
 			at: lastSet.created_at,
 			session: lastSet.split
 		});
-		const st = streakFor(p, mateToday, protein);
+		const st = streakFor(mate, p, mateToday, protein);
 		if (st.todayCounts && (MILESTONES.includes(st.streak) || st.streak % 100 === 0)) {
 			const firsts = [
 				...p.food.filter((r) => r.date === mateToday).map((r) => r.created_at),
@@ -1364,57 +1568,53 @@ async function runUser(db, uid, subs, now, rng) {
 	} catch (e) {
 		console.error(`nudge: crew news for ${short(uid)} skipped: ${msg(e)}`);
 	}
-	const kcalToday = me.food.filter((r) => r.date === today).reduce((n, r) => n + r.kcal, 0);
+	me.food.filter((r) => r.date === today).reduce((n, r) => n + r.kcal, 0);
 	const sends = events.map((e) => ({
 		sent_at: e.sent_at,
 		goal: e.goal,
 		template_id: e.template_id,
 		friend_id: e.friend_id
 	}));
+	const streak = streakFor(uid, me, today, protein);
+	const tomorrow = streak.streak + (streak.todayCounts ? 1 : 2);
+	const day = {
+		tz,
+		logs,
+		workouts,
+		sends,
+		counts: streak.todayCounts,
+		streak: streak.streak,
+		frozeYesterday: streak.frozen.has(addDays(today, -1)),
+		bigDay: MILESTONES.includes(tomorrow) ? tomorrow : null
+	};
+	const alert = dailyAlert(day, now);
 	const state = {
 		tz,
 		savage: st.savage_mode === true,
 		logs,
 		workouts,
-		streak: streakFor(me, today, protein).streak,
+		streak: streak.streak,
 		sends,
-		restToday: me.rest.has(today),
-		steps: me.health.get(today) ?? null,
-		kcalLeft: kcalTarget ? kcalTarget - kcalToday : null,
-		friendEvents
+		friendEvents,
+		friendsOnly: true
 	};
-	const days = await optional("streak_days", async () => {
-		const r = await db.from("streak_days").select("date,moved,reel,free,days").eq("user_id", uid).gte("date", addDays(today, -3)).lte("date", today);
-		if (r.error) throw new Error(r.error.message);
-		return r.data ?? [];
-	});
-	state.evening = days.length > 0;
-	if (days.length) state.streak = days.reduce((a, b) => b.date > a.date ? b : a).days;
-	const row = days.find((d) => d.date === today);
-	const movedToday = [...me.workouts, ...me.activity].some((r) => r.date === today);
-	const evening = state.evening ? eveningPush({
-		moved: row?.moved === true || movedToday,
-		reel: row?.reel === true,
-		free: row?.free ?? null
-	}, sends, now, tz) : null;
 	const history = events.map((e) => ({
 		template_id: e.template_id,
 		sent_at: e.sent_at,
 		logged_after: e.logged_after,
 		user_id: uid
 	}));
-	const push = evening ? null : nextPush(state, now, POOL, history, rng, uid);
-	if (!push && !evening) return `${short(uid)}: nothing due`;
+	const push = !alert && friendNewsOk(day, now) ? nextPush(state, now, POOL, history, rng, uid) : null;
+	const send = alert ?? push;
+	if (!send) return `${short(uid)}: nothing due`;
 	const sentToday = events.filter((e) => zoned(Date.parse(e.sent_at), tz).date === today).length;
-	if (!evening && sentToday >= MAX_PER_DAY) return `${short(uid)}: daily guard (${sentToday})`;
-	let lastQ = db.from("notification_events").select("sent_at").eq("user_id", uid);
-	if (evening) lastQ = lastQ.like("template_id", `${EVENING_ID}%`);
-	const last = await lastQ.order("sent_at", { ascending: false }).limit(1);
+	if (sentToday >= MAX_PER_DAY) return `${short(uid)}: daily guard (${sentToday})`;
+	const last = await db.from("notification_events").select("sent_at").eq("user_id", uid).order("sent_at", { ascending: false }).limit(1);
 	if (last.error) throw new Error(`race check: ${last.error.message}`);
 	const lastAt = Date.parse((last.data ?? [])[0]?.sent_at ?? "");
 	if (Number.isFinite(lastAt) && nowMs - lastAt < RACE_GAP_MIN * MIN_MS) return `${short(uid)}: sent by another run`;
-	const goal = push ? push.candidate.goal : "streak_saver";
-	const templateId = push ? push.template.id : evening.id;
+	const goal = push ? push.candidate.goal : alert.goal;
+	const templateId = push ? push.template.id : alert.id;
 	const ins = await db.from("notification_events").insert({
 		user_id: uid,
 		goal,
@@ -1425,11 +1625,12 @@ async function runUser(db, uid, subs, now, rng) {
 	if (ins.error) throw new Error(`insert event: ${ins.error.message}`);
 	const eventId = ins.data.id;
 	const payload = JSON.stringify({
-		title: (push ?? evening).title,
-		body: (push ?? evening).body,
-		url: "./",
+		title: send.title,
+		body: send.body,
+		url: alert?.url ?? "./",
+		badge: day.counts ? 0 : 1,
 		event_id: eventId,
-		tag: evening ? `apoy-${templateId}` : `apoy-${goal}`,
+		tag: `apoy-${templateId}`,
 		api: Deno.env.get("SUPABASE_URL") ?? null,
 		key: Deno.env.get("SUPABASE_ANON_KEY") ?? null
 	});
@@ -1441,8 +1642,8 @@ async function runUser(db, uid, subs, now, rng) {
 				p256dh: s.p256dh,
 				auth: s.auth
 			}
-		}, payload, evening ? {
-			TTL: EVENING_TTL_S,
+		}, payload, goal === "streak_saver" ? {
+			TTL: templateId.startsWith("day.last") ? LAST_TTL_S : PUSH_TTL_S,
 			urgency: "high"
 		} : {
 			TTL: PUSH_TTL_S,

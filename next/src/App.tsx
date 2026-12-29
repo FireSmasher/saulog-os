@@ -2,12 +2,13 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } 
 import type { Session } from '@supabase/supabase-js'
 import { rememberedEmail, supabase } from './lib/supabase'
 import { clearCache, deleteLog, deleteLogs, loadKain, logAgain, markRestDay, readCache, writeCache } from './lib/food'
-import { confirmSnap, dropSnap, openSnaps, saveMeal, snapMeal } from './lib/capture'
+import { confirmSnap, dropSnap, logsBetween, mealPhotos, openSnaps, saveMeal, snapMeal } from './lib/capture'
 import { TabBar, type Tab } from './components/TabBar'
 import { Kain, type KainApi, type ToastAction } from './components/Kain'
 import type { BuhatApi } from './components/Buhat'
 // Buhat (and its body map) loads when the tab is first opened.
 const Buhat = lazy(() => import('./components/Buhat').then((m) => ({ default: m.Buhat })))
+import { CheckIcon } from './components/Icons'
 import { Settings } from './components/Settings'
 import { workoutRunning } from './lib/workout-running'
 import { Weight, type WeightApi } from './components/Weight'
@@ -45,8 +46,8 @@ function SignIn() {
   }
 
   return (
-    <form className="glass card" onSubmit={submit}>
-      <h2 className="card-title">Sign in to see your logs</h2>
+    <form className="card" onSubmit={submit}>
+      <h2 className="card-title">Sign in</h2>
       <p className="small muted" style={{ margin: 0 }}>
         Same email and password as the old app.
       </p>
@@ -65,7 +66,7 @@ function SignIn() {
         />
       </label>
       {error && <p className="small" style={{ margin: 0, color: 'var(--ink)' }}>{error}</p>}
-      <button className="btn" type="submit" disabled={busy}>
+      <button className="btn btn-tall" type="submit" disabled={busy}>
         {busy ? 'Signing in' : 'Sign in'}
       </button>
     </form>
@@ -83,7 +84,8 @@ function useLiveApi(userId: string | undefined): KainApi | null {
             readCache: () => readCache(userId),
             writeCache: (d) => writeCache(userId, d),
             saveMeal,
-            snaps: { send: snapMeal, open: openSnaps, yes: confirmSnap, no: dropSnap },
+            snaps: { send: snapMeal, open: openSnaps, yes: confirmSnap, no: dropSnap, kept: mealPhotos },
+            logsBetween,
             deleteLogs,
             markRestDay,
           }
@@ -136,14 +138,17 @@ const demoWeight: WeightApi = {
 
 type Toast = { text: string; action?: ToastAction }
 
+const GO = new URLSearchParams(location.search).get('go') // from a widget: food, gym or streak
+
 export default function App() {
   // Opens straight on Buhat while a workout is running (Edwin, 1 Dec 2026), Kain otherwise.
-  const [tab, setTab] = useState<Tab>(() => (workoutRunning() ? 'buhat' : 'kain'))
+  const [tab, setTab] = useState<Tab>(() => (GO === 'gym' || (!GO && workoutRunning()) ? 'buhat' : 'kain'))
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const [demoApi, setDemoApi] = useState<KainApi | null>(null)
   const [demoBuhat, setDemoBuhat] = useState<BuhatApi | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
-  const [plusSignal, setPlusSignal] = useState(0)
+  const [shot, setShot] = useState<File | null>(null)
+  const camera = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<number | undefined>(undefined)
   const userId = useUserId(session)
   const liveApi = useLiveApi(userId)
@@ -162,6 +167,19 @@ export default function App() {
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
     const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next))
     return () => data.subscription.unsubscribe()
+  }, [])
+
+  // He tapped an alert while the app was open: the food page, or the week.
+  const [tapped, setTapped] = useState(0)
+  useEffect(() => {
+    const open = (e: MessageEvent) => {
+      if (e.data?.type !== 'saulog-open') return
+      history.replaceState(null, '', new URL(e.data.url, location.href).search || location.pathname)
+      setTab('kain')
+      setTapped((n) => n + 1)
+    }
+    navigator.serviceWorker?.addEventListener('message', open)
+    return () => navigator.serviceWorker?.removeEventListener('message', open)
   }, [])
 
   // Sets waiting on the phone go up from any tab: on opening, on unlock, back online, every 30 s.
@@ -195,9 +213,9 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), action ? 4500 : 2600)
   }
 
-  function onPlus() {
+  function onPhoto(file: File) {
     setTab('kain')
-    setPlusSignal((n) => n + 1)
+    setShot(file)
   }
 
   async function signOut() {
@@ -210,28 +228,30 @@ export default function App() {
 
   return (
     <>
-      <main className="screen">
+      <main key={tab} className={`screen from-${tab}`}>
         {tab === 'kain' ? (
           api ? (
             <Kain
-              key={DEMO ? 'demo' : session?.user.id}
+              key={`${DEMO ? 'demo' : session?.user.id}${tapped}`}
               api={api}
               onToast={showToast}
-              plusSignal={plusSignal}
+              shot={shot}
+              onShot={() => setShot(null)}
+              onCamera={() => camera.current?.click()}
               footer={
                 <Settings email={session?.user.email} onSignOut={signOut} />
               }
             />
           ) : (
             <>
-              <Header title="Kain" />
-              {session === undefined && <section className="glass card small muted">Checking sign-in</section>}
+              <Header title="Food" />
+              {session === undefined && <section className="card small muted">Checking sign-in</section>}
               {session === null && <SignIn />}
             </>
           )
         ) : (
           buhatApi ? (
-            <Suspense fallback={<Header title="Buhat" />}>
+            <Suspense fallback={<Header title="Gym" />}>
               <Buhat
                 key={DEMO ? 'demo' : session?.user.id}
                 api={buhatApi}
@@ -241,16 +261,19 @@ export default function App() {
             </Suspense>
           ) : (
             <>
-              <Header title="Buhat" />
-              {session === undefined && <section className="glass card small muted">Checking sign-in</section>}
+              <Header title="Gym" />
+              {session === undefined && <section className="card small muted">Checking sign-in</section>}
               {session === null && <SignIn />}
             </>
           )
         )}
       </main>
       {toast && (
-        <div className="glass toast" role="status">
-          <span>{toast.text}</span>
+        <div className="toast" role="status">
+          <span>
+            {/^Saved|logged$/i.test(toast.text) && <CheckIcon className="tick" />}
+            {toast.text}
+          </span>
           {toast.action && (
             <button
               className="toast-action"
@@ -264,7 +287,7 @@ export default function App() {
           )}
         </div>
       )}
-      <TabBar tab={tab} onTab={setTab} onPlus={onPlus} />
+      <TabBar tab={tab} onTab={setTab} onPhoto={onPhoto} camera={camera} />
     </>
   )
 }

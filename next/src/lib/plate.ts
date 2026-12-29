@@ -25,6 +25,8 @@ export type PlateItem = {
   nutritionGuess: boolean
   barcode?: string
   unmatched?: boolean // no nutrition at all yet: he has to pick a food
+  read?: string // what the photo reader first said, "Chicken 150": his fix is learned from this
+  at?: [number, number] // where it is on the photo, percent from the left and the top
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10
@@ -255,6 +257,8 @@ export type AiItem = {
   carb_100g: number
   fat_100g: number
   seen_in_photo: boolean
+  x?: number // middle of the food on the photo, percent from the left and the top
+  y?: number
 }
 
 export function itemFromAi(foods: Food[], a: AiItem, strict = false): PlateItem {
@@ -282,16 +286,27 @@ export function rowsFromSnap(id: string, date: string, time: string, foods: Food
     .filter((a) => a && typeof a.name === 'string' && a.name.trim() && ok(a.grams, 3000) && a.grams >= 1 && ok(a.kcal_100g, 900) &&
       ok(a.protein_100g, 100) && ok(a.carb_100g, 100) && ok(a.fat_100g, 100))
     .slice(0, 30)
-    .map((a, n) => toRow({ ...itemFromAi(foods, { ...a, name: a.name.slice(0, 120) }, true), key: id.slice(0, -2) + n.toString(16).padStart(2, '0') }, date, time))
+    .map((a, n) => {
+      const name = a.name.trim().slice(0, 120).replaceAll('|', ' ')
+      // 0 and 0: the food is not on the photo.
+      const at: [number, number] | undefined = ok(a.x, 100) && ok(a.y, 100) && (a.x || a.y) ? [Math.round(a.x!), Math.round(a.y!)] : undefined
+      const key = id.slice(0, -2) + n.toString(16).padStart(2, '0')
+      return toRow({ ...itemFromAi(foods, { ...a, name }, true), key, read: `${name} ${Math.round(a.grams)}`, at }, date, time)
+    })
 }
 
 // A saved draft row back on the plate, so he can change it. 'typed' keeps it there when he adds more.
-export function itemFromRow(r: ReturnType<typeof toRow>): PlateItem {
-  const per = (n: number) => (n * 100) / r.grams
+export function itemFromRow(r: MealRow): PlateItem {
+  const per = (n: number) => (r.grams > 0 ? (n * 100) / r.grams : 0)
+  const notes = r.notes ?? ''
+  const at = notes.match(/\| at (\d+) (\d+)/)
   return {
+    ...(r.item_id && /^\d{8,14}$/.test(r.item_id) ? { barcode: r.item_id } : {}),
+    read: notes.match(/\| read ([^|]+)/)?.[1].trim() ?? (/\bphoto\b/.test(notes) ? `${r.name} ${r.grams}` : undefined),
+    at: at ? [Number(at[1]), Number(at[2])] : undefined,
     key: r.id, name: r.name, grams: r.grams, source: 'typed',
     per100: { kcal: per(r.kcal), protein: per(r.protein), carb: per(r.carb), fat: per(r.fat) },
-    gramsGuess: r.notes.includes('grams guessed'), nutritionGuess: r.notes.includes('AI estimate'),
+    gramsGuess: notes.includes('grams guessed'), nutritionGuess: notes.includes('AI estimate'),
   }
 }
 
@@ -323,7 +338,7 @@ export function sourceNote(i: PlateItem): string {
   if (i.source === 'search') parts.push('search')
   if (i.gramsGuess) parts.push('grams guessed')
   if (i.nutritionGuess) parts.push('AI estimate')
-  return `saulog-next: ${parts.join(', ')}`
+  return `saulog-next: ${parts.join(', ')}${i.read ? ` | read ${i.read}` : ''}${i.at ? ` | at ${i.at.join(' ')}` : ''}`
 }
 
 // The row that goes into food_logs. Same columns the old app writes.
@@ -334,4 +349,52 @@ export function toRow(i: PlateItem, date: string, time: string) {
     kcal: n.kcal, protein: n.protein, carb: n.carb, fat: n.fat,
     is_restaurant: false, item_type: 'food', item_id: i.barcode ?? norm(i.name),
   }
+}
+
+// A row of a meal, still a draft or already logged.
+export type DraftRow = ReturnType<typeof toRow>
+export type MealRow = Pick<FoodLog, 'id' | 'name' | 'grams' | 'kcal' | 'protein' | 'carb' | 'fat' | 'item_id' | 'notes'>
+
+// He ate only a part of it. What was read shrinks too, or the next full plate would be cut as well.
+export function part(i: PlateItem, by: number): PlateItem {
+  const read = splitRead(i.read ?? '')
+  return { ...i, grams: Math.max(1, Math.round(i.grams * by)), ...(read && { read: `${read.name} ${Math.max(0.1, Math.round(read.grams * by * 10) / 10)}` }) }
+}
+
+// ---------- What he fixed before ----------
+
+const splitRead = (read: string) => {
+  const m = read.match(/^(.*) ([\d.]+)$/)
+  return m ? { name: m[1], grams: Number(m[2]) } : null
+}
+const sameFood = (a: string, b: string) => {
+  const [x, y] = [words(a), words(b)]
+  return x.length > 0 && y.length > 0 && (x.every((w) => y.includes(w)) || y.every((w) => x.includes(w)))
+}
+
+// The latest meal that looked like this one (at least half of the foods the same) tells what he
+// changed: another food, or more or less of it. The same change is made here. Weights stay a guess.
+export function remembered(rows: DraftRow[], history: FoodLog[]): DraftRow[] {
+  const past = new Map<string, { log: FoodLog; read: { name: string; grams: number } }[]>()
+  for (const log of history) {
+    const read = splitRead(itemFromRow(log).read ?? '')
+    if (!read || !(read.grams > 0)) continue
+    const meal = log.id.slice(0, -2) // rows of one photo share all but the last two characters
+    past.set(meal, [...(past.get(meal) ?? []), { log, read }])
+  }
+  const now = rows.map((r) => ({ r, read: splitRead(itemFromRow(r).read ?? `${r.name} ${r.grams}`)! }))
+  const like = [...past.values()]
+    .filter((p) => now.filter((n) => p.some((x) => sameFood(x.read.name, n.read.name))).length * 2 >= Math.max(p.length, now.length))
+    .sort((a, b) => (b[0].log.date + b[0].log.time).localeCompare(a[0].log.date + a[0].log.time))[0]
+  if (!like) return rows
+  return now.map(({ r, read }) => {
+    const hit = like.find((x) => sameFood(x.read.name, read.name))
+    if (!hit) return r
+    const other = !sameFood(hit.log.name, r.name)
+    const grams = Math.max(1, Math.round((r.grams * hit.log.grams) / hit.read.grams / 5) * 5)
+    if (!other && Math.abs(hit.log.grams / hit.read.grams - 1) < 0.02) return r
+    const item = itemFromRow(r)
+    const was = itemFromRow(hit.log)
+    return toRow({ ...item, ...(other ? { name: was.name, per100: was.per100, barcode: was.barcode } : {}), grams, gramsGuess: true, source: 'photo', read: `${read.name} ${read.grams}` }, r.date, r.time)
+  })
 }

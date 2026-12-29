@@ -1,36 +1,42 @@
+import { flushSync } from 'react-dom'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   addDays,
-  SLOTS,
-  slotOf,
   fmt,
-  gramsLabel,
   habits,
   localDate,
   localTime,
+  mealName,
   meals,
   nextCard,
   totals,
   usualFoods,
-  usualMeal,
   week,
   type FoodLog,
   type Usual,
 } from '../lib/day'
 import { HISTORY_DAYS, type KainData } from '../lib/food'
-import { gain as gainOf, rewards as rewardsFrom, summarise, withOneStreak, type Gain, type MoveDay } from '../lib/rewards'
-import { Bar, JustLogged, Milestone, StreakSheet } from './Rewards'
-import { toRow, type PlateItem } from '../lib/plate'
-import type { confirmSnap, dropSnap, openSnaps, saveMeal, Snap, snapMeal } from '../lib/capture'
+import { gain as gainOf, rewards as rewardsFrom, summarise, type Gain, type MoveDay } from '../lib/rewards'
+import { calm } from '../lib/gestures'
+import { MOODS, MOOD_LINES, moodOf, pickLine, type Mood } from '../lib/mood'
+import { headline } from '../lib/words'
+import { JustLogged } from './Rewards'
+import { BigDay, DayMoment, flameClass, StreakPage } from './Streak'
+import { Hold, HoldButton, Count, MoodPic } from './Moves'
+import { itemFromRow, newKey, remembered, toRow, type DraftRow, type MealRow, type PlateItem } from '../lib/plate'
+import type { confirmSnap, dropSnap, KeptPhoto, logsBetween, mealPhotos, openSnaps, saveMeal, Snap, snapMeal } from '../lib/capture'
 import { saveOnce } from '../lib/save-once'
+import { hasPlan } from '../lib/buhat'
 import { storedUser, userKey } from '../lib/user-store'
 import type { CaptureMode } from './Capture'
 // The capture screen (photo, voice, scanner, search) loads on first use; the service worker
 // precaches it, so it opens offline too.
 const Capture = lazy(() => import('./Capture').then((m) => ({ default: m.Capture })))
-import { CameraIcon, CheckIcon, ClockIcon, FlameIcon } from './Icons'
-
-const shortName = (name: string) => name.split(',')[0]
+import { CheckMeals, dayName, macros, MealPhoto, MealView, shortName } from './Meal'
+import { DaySheet, MealList, Month } from './Month'
+import { CalendarIcon, CameraIcon, CheckIcon, ChevronRightIcon, FlameIcon, TypeIcon } from './Icons'
+import { FirstOpen, WeekPage, YearStory } from './Recap'
+import { AskAlerts } from './Reminder'
 
 export type KainApi = {
   load: (today: string) => Promise<KainData>
@@ -39,8 +45,9 @@ export type KainApi = {
   readCache: () => KainData | null
   writeCache: (data: KainData) => void
   saveMeal: typeof saveMeal
-  // Snap it: photo in, foods found later, he only says Yes or No.
-  snaps: { send: typeof snapMeal; open: typeof openSnaps; yes: typeof confirmSnap; no: typeof dropSnap }
+  // Take a photo: it logs itself once the foods are read. Photos his Mac found wait for a Yes.
+  snaps: { send: typeof snapMeal; open: typeof openSnaps; yes: typeof confirmSnap; no: typeof dropSnap; kept: typeof mealPhotos }
+  logsBetween: typeof logsBetween
   deleteLogs: (ids: string[]) => Promise<void>
   markRestDay: (date: string) => Promise<void>
 }
@@ -50,7 +57,8 @@ export type KainApi = {
 export function rewardsOf(d: KainData, today: string) {
   const cutoff = addDays(d.today, -HISTORY_DAYS)
   const days = [...d.days.filter((x) => x.date < cutoff), ...summarise(d.history)]
-  const own = rewardsFrom({
+  return rewardsFrom({
+    plan: hasPlan(storedUser(localStorage)),
     days,
     workoutDays: new Set(d.workoutDays),
     restDays: new Set(d.restDays),
@@ -60,7 +68,6 @@ export function rewardsOf(d: KainData, today: string) {
     proteinTarget: d.targets?.protein ?? 0,
     extraXp: 25 * (d.workoutBests ?? 0),
   })
-  return withOneStreak(own, d.oneStreak)
 }
 
 export function moveDays(d: KainData): Map<string, MoveDay> {
@@ -86,8 +93,16 @@ function firstTime(days: number, date: string): boolean {
 type Sheet =
   | { kind: 'logged'; rows: FoodLog[]; gain: Gain }
   | { kind: 'streak' }
+  | { kind: 'day'; streak: number; gold: boolean; saved: boolean }
   | { kind: 'milestone'; days: number; freezeEarned: boolean }
   | null
+
+// The meal he has open: logged rows, or a photo that is not logged yet.
+// Photos on their way. Outside the page, so a look at the gym does not lose one.
+type Unsent = { file: File; photo: string; date: string; time: string; failed?: boolean }
+let unsent: Unsent[] = []
+
+type Open = { rows: MealRow[]; logs?: FoodLog[]; snap?: Snap; pic?: Pick<KeptPhoto, 'photo'> & Partial<KeptPhoto>; date: string; time: string; pick?: string }
 
 export type ToastAction = { label: string; run: () => void }
 
@@ -95,12 +110,14 @@ type Props = {
   api: KainApi
   footer?: ReactNode
   onToast: (text: string, action?: ToastAction) => void
-  plusSignal: number // goes up each time the + in the tab bar is tapped
+  shot: File | null // the photo he just took with the round button
+  onShot: () => void // it is on its way
+  onCamera: () => void
 }
 
 // ---------- Screen ----------
 
-export function Kain({ api, footer, onToast, plusSignal }: Props) {
+export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   const [data, setData] = useState<KainData | null>(() => api.readCache())
   const [error, setError] = useState('')
   const [now, setNow] = useState(() => new Date())
@@ -112,88 +129,233 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
     return m ? { mode: m as CaptureMode } : null
   })
   const [snaps, setSnaps] = useState<Snap[]>([])
-  const [answering, setAnswering] = useState(false)
+  const [kept, setKept] = useState<KeptPhoto[]>([])
+  const [open, setOpen] = useState<Open | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [month, setMonth] = useState(false)
+  const [day, setDay] = useState<string | null>(null) // the small page of one day
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set()) // deleted, while Undo still shows
+  const [pull, setPull] = useState(0)
+  const [edits, setEdits] = useState(0) // the month page loads again after a change
+  const [sending, setSending] = useState(unsent)
   const loading = useRef(false)
   const lastLoad = useRef(0)
-  const cameraRef = useRef<HTMLInputElement>(null)
-  const lastPlus = useRef(plusSignal)
+  const settled = useRef(new Set<string>()) // photos answered here: a late reply must not bring them back
+  const yeses = useRef(0)
+  const taken = useRef<File | null>(null)
 
   useEffect(() => {
-    if (plusSignal !== lastPlus.current) {
-      lastPlus.current = plusSignal
-      setCapture({ mode: 'plate' })
-    }
-  }, [plusSignal])
+    if (!shot || taken.current === shot) return
+    taken.current = shot
+    onShot()
+    setMonth(false)
+    void snap(shot)
+  }, [shot]) // eslint-disable-line
 
-  // The camera has to open inside the tap itself (iOS rule), so the next-meal card
-  // clicks a file input here and the capture screen opens with the photo in hand.
-  const openCamera = () => cameraRef.current?.click()
+  // Rows he saved again replace the old ones. Older days live in the month page only.
+  const withRows = (d: KainData, rows: FoodLog[]): KainData => ({
+    ...d,
+    history: [...d.history.filter((l) => !rows.some((r) => r.id === l.id)), ...rows.filter((r) => r.date >= addDays(d.today, -HISTORY_DAYS))],
+  })
 
   function applyRows(rows: FoodLog[]): Gain | null {
     if (!data) return null
     const before = rewardsOf(data, today)
-    const next = { ...data, history: [...data.history, ...rows] }
+    const next = withRows(data, rows)
     const after = rewardsOf(next, today)
-    setData(next)
+    setData((d) => d && withRows(d, rows))
     api.writeCache(next)
+    setEdits((n) => n + 1)
     const g = gainOf(before, after)
-    if (g.milestone && firstTime(g.milestone, today)) setAfterSheet({ kind: 'milestone', days: g.milestone, freezeEarned: g.freezeEarned })
+    celebrate(g, before.frozen.size < after.frozen.size || after.frozen.has(addDays(today, -1)))
+    const goal = data.targets?.protein ?? 0
+    const had = (d: KainData) => totals(d.history.filter((l) => l.date === today)).protein
+    if (goal && had(data) < goal && had(next) >= goal) onToast(`${fmt(goal)} g protein. Muscles say thanks.`)
     return g
+  }
+
+  // The big moments come after the "logged" page when there is one, at once when there is none.
+  function celebrate(g: Gain, saved: boolean) {
+    const s: Sheet =
+      g.milestone && firstTime(g.milestone, today)
+        ? { kind: 'milestone', days: g.milestone, freezeEarned: g.freezeEarned }
+        : g.dayNowSafe && g.streak > 0
+          ? { kind: 'day', streak: g.streak, gold: g.gold, saved }
+          : null
+    if (s) setSheet(s)
   }
 
   function logged(rows: FoodLog[]) {
     setCapture(null)
     const g = applyRows(rows)
-    if (g) setSheet({ kind: 'logged', rows, gain: g })
+    const page: Sheet = g && { kind: 'logged', rows, gain: g }
+    if (g?.dayNowSafe || g?.milestone) setAfterSheet(page)
+    else setSheet(page)
   }
 
-  async function snap(file: File) {
-    onToast('Sending your photo')
+  // The photo goes off and the screen is free: the meal is logged the next time he opens the app.
+  async function snap(file: File, again?: Unsent) {
+    setCapture(null)
+    const s: Unsent = again ?? { file, photo: URL.createObjectURL(file), date: localDate(), time: localTime() }
+    const show = (list: Unsent[]) => setSending((unsent = list))
+    show([...unsent.filter((x) => x.file !== file), { ...s, failed: false }])
     try {
-      await api.snaps.send(file, localDate(), localTime())
-      onToast('Got it. Say yes or no when it suits you.')
-      setSnaps(await api.snaps.open())
+      await api.snaps.send(file, s.date, s.time)
+      forget(s)
+      await api.snaps.open().then(showSnaps, () => {})
     } catch {
-      onToast('Photo not sent. Check the plate and tap Log.')
-      setCapture({ mode: 'photo', file })
+      // It stays on the page until it is sent or he removes it.
+      show(unsent.map((x) => (x.file === file ? { ...x, failed: true } : x)))
     }
   }
 
-  async function answer(list: Snap[], yes: boolean) {
-    if (answering) return
-    setAnswering(true)
-    const done = await Promise.allSettled(list.map((s) => (yes ? api.snaps.yes(s) : api.snaps.no(s).then(() => [] as FoodLog[]))))
-    setAnswering(false)
-    const ok = list.filter((_, i) => done[i].status === 'fulfilled')
-    setSnaps((l) => l.filter((s) => !ok.some((x) => x.id === s.id)))
-    const rows = done.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
-    if (ok.length < list.length) onToast('Not all saved. Check your connection and tap again.')
-    if (rows.length) snapLogged(rows, ok.length === list.length)
+  function forget(s: Unsent) {
+    setSending((unsent = unsent.filter((x) => x.file !== s.file)))
+    URL.revokeObjectURL(s.photo)
   }
 
-  function snapLogged(rows: FoodLog[], all = true) {
-    if (rows.every((r) => r.date === today)) return logged(rows)
-    setCapture(null)
-    applyRows(rows)
-    if (all) onToast('Logged on the day you ate it')
+  // Keep the photo links it already has, or every photo reloads.
+  const showSnaps = (l: Snap[]) =>
+    setSnaps((old) => l.filter((s) => !settled.current.has(s.id)).map((s) => ({ ...s, photo: old.find((o) => o.id === s.id)?.photo || s.photo })))
+
+  const keepPhoto = (s: Snap, rows: FoodLog[]) =>
+    s.photo && rows.length && setKept((k) => [{ id: s.id, path: s.path, photo: s.photo, logs: rows.map((r) => r.id) }, ...k])
+
+  // Logs or drops one photo. false: it did not reach the server and stays.
+  async function settle(s: Snap, rows: DraftRow[] | null): Promise<FoodLog[] | false> {
+    settled.current.add(s.id)
+    try {
+      const saved = rows ? await api.snaps.yes({ ...s, rows }) : (await api.snaps.no(s), [])
+      setSnaps((l) => l.filter((x) => x.id !== s.id))
+      keepPhoto(s, saved)
+      if (saved.length) applyRows(saved)
+      return saved
+    } catch {
+      settled.current.delete(s.id)
+      return false
+    }
   }
 
-  // He changed what it was: his plate is what gets logged, at the photo's own time.
-  async function saveChanged(snap: Snap, items: PlateItem[]) {
-    const rows = await api.snaps.yes({ ...snap, rows: items.map((i) => toRow(i, snap.date, snap.time)) })
-    setSnaps((l) => l.filter((s) => s.id !== snap.id))
-    return rows
+  // His own photos log themselves, with what he fixed on the same meal before.
+  useEffect(() => {
+    if (!data) return
+    for (const s of snaps) {
+      if (!s.own || !s.rows?.length || settled.current.has(s.id)) continue
+      const rows = remembered(s.rows, data.history)
+      const known = rows.some((x, i) => x.grams !== s.rows![i].grams)
+      void settle(s, rows).then((ok) => {
+        if (ok && s.date !== today) onToast(`${mealName(s.time)} of ${dayName(s.date)} is logged`)
+        else if (ok && known) onToast('Same as last time, so I used those weights.')
+      })
+    }
+  }, [snaps, data]) // eslint-disable-line
+
+  async function answer(s: Snap, yes: boolean): Promise<boolean> {
+    const ok = await settle(s, yes ? s.rows : null)
+    if (ok === false) {
+      onToast('Not saved. Check your connection and try again.')
+      return false
+    }
+    if (yes) yeses.current++
+    if (found.length <= 1) endCheck()
+    return true
   }
 
-  async function undoRows(rows: FoodLog[]) {
+  function endCheck() {
+    setChecking(false)
+    if (yeses.current) onToast(yeses.current === 1 ? 'Logged. Nothing left to check.' : `${yeses.current} meals logged. Nothing left to check.`)
+    yeses.current = 0
+  }
+
+  // Save on the meal page. Only rows he touched, or whose weight was a guess, are written again.
+  async function saveOpen(o: Open, items: PlateItem[], removed: string[]) {
+    if (o.snap) {
+      const ok = await settle(o.snap, items.map((i) => toRow(i, o.date, o.time)))
+      if (ok === false) throw new Error('not saved')
+      setOpen(null)
+      if (checking) {
+        yeses.current++
+        if (found.length <= 1) endCheck()
+      } else onToast(`${mealName(o.time)} logged`)
+      return
+    }
+    const logs = o.logs ?? []
+    const byTime = new Map<string, PlateItem[]>()
+    for (const i of items) {
+      const l = logs.find((x) => x.id === i.key)
+      const was = l && itemFromRow(l)
+      if (was && was.name === i.name && was.grams === i.grams && !was.gramsGuess) continue
+      const time = l?.time ?? o.time
+      byTime.set(time, [...(byTime.get(time) ?? []), i])
+    }
+    const saved = (await Promise.all([...byTime].map(([time, list]) => api.saveMeal(list, o.date, time, null)))).flat()
+    if (removed.length) await api.deleteLogs(removed)
+    if (saved.length) applyRows(saved)
+    takeOut(new Set(removed))
+    setEdits((n) => n + 1)
+    setOpen(null)
+    onToast('Saved')
+  }
+
+  // Not mine: the meal leaves the page at once and the server when Undo is over. Closing the app
+  // before that keeps the meal.
+  function dropMeal(logs: FoodLog[], pic?: Open['pic']) {
+    const ids = logs.map((l) => l.id)
+    const pics = [...new Set([...kept.filter((p) => p.logs.some((l) => ids.includes(l))), ...(pic?.id ? [pic as KeptPhoto] : [])])]
+    setOpen(null)
+    setDay(null)
+    setGone((g) => new Set([...g, ...ids]))
+    const back = () => setGone((g) => new Set([...g].filter((x) => !ids.includes(x))))
+    const t = window.setTimeout(() => {
+      void undoRows(logs).then((ok) => {
+        back()
+        if (!ok) return
+        setKept((k) => k.filter((p) => !pics.includes(p)))
+        for (const { id, path } of pics) if (path) void api.snaps.no({ id, path }).catch(() => {})
+      })
+    }, 5000)
+    onToast(`${mealName(logs[0].time)} deleted`, {
+      label: 'Undo',
+      run: () => {
+        clearTimeout(t)
+        back()
+      },
+    })
+  }
+
+  // The same meal again, now.
+  async function copyMeal(logs: FoodLog[]) {
+    try {
+      const rows = await api.saveMeal(logs.map((l) => ({ ...itemFromRow(l), key: newKey() })), today, localTime(), null)
+      setDay(null)
+      applyRows(rows)
+      onToast(`${mealName(logs[0].time)} copied to today`, { label: 'Undo', run: () => void undoRows(rows) })
+    } catch {
+      onToast('Not saved. Check your connection and try again.')
+    }
+  }
+
+  // Off the page and out of the copy on the phone, or it is back the next time without internet.
+  const takeOut = (ids: ReadonlySet<string>) =>
+    setData((d) => {
+      if (!d) return d
+      const n = { ...d, history: d.history.filter((l) => !ids.has(l.id)) }
+      api.writeCache(n)
+      return n
+    })
+
+  async function undoRows(rows: FoodLog[]): Promise<boolean> {
     const ids = new Set(rows.map((r) => r.id))
-    setData((d) => d && { ...d, history: d.history.filter((l) => !ids.has(l.id)) })
+    takeOut(ids)
     setAfterSheet(null)
+    setEdits((n) => n + 1)
     try {
       await api.deleteLogs([...ids])
+      return true
     } catch {
-      onToast('Could not undo. Check your connection.')
+      onToast('Not removed. Check your connection.')
       void refresh()
+      return false
     }
   }
 
@@ -213,8 +375,6 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
     }
   }
 
-
-
   const today = localDate(now)
 
   const refresh = useCallback(async () => {
@@ -226,7 +386,8 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
       lastLoad.current = Date.now()
       setError('')
       api.writeCache(fresh)
-      setSnaps(await api.snaps.open())
+      showSnaps(await api.snaps.open())
+      void api.snaps.kept(addDays(localDate(), -6), localDate()).then(setKept, () => {}) // no pictures is fine
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -252,16 +413,42 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
     }
   }, [refresh])
 
+  // Pull down at the top: the flame stretches, let go and it jumps while the day loads again.
+  const free = !open && !checking && !capture && !sheet && !day && !month
+  useEffect(() => {
+    if (!free) return
+    let from: number | null = null
+    let far = 0
+    const down = (e: TouchEvent) => (from = scrollY <= 0 ? e.touches[0].clientY : null)
+    const move = (e: TouchEvent) => {
+      if (from === null) return
+      far = Math.max(0, Math.min(120, (e.touches[0].clientY - from) / 2))
+      setPull(far)
+    }
+    const up = () => {
+      if (far > 60) void refresh()
+      from = null
+      far = 0
+      setPull(0)
+    }
+    addEventListener('touchstart', down, { passive: true })
+    addEventListener('touchmove', move, { passive: true })
+    addEventListener('touchend', up)
+    addEventListener('touchcancel', up)
+    return () => {
+      removeEventListener('touchstart', down)
+      removeEventListener('touchmove', move)
+      removeEventListener('touchend', up)
+      removeEventListener('touchcancel', up)
+    }
+  }, [free, refresh])
+
   // While a fresh photo is being read and the app is open, look for the answer.
   const reading = snaps.some((s) => !s.rows && now.getTime() - s.since < 5 * 60_000)
   useEffect(() => {
     if (!reading) return
     const t = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void api.snaps.open().then(
-          // Keep the photo links it already has, or every photo reloads.
-          (l) => setSnaps((old) => l.map((s) => ({ ...s, photo: old.find((o) => o.id === s.id)?.photo || s.photo }))),
-          () => {},
-        )
+      if (document.visibilityState === 'visible') void api.snaps.open().then(showSnaps, () => {})
     }, 5000)
     return () => window.clearInterval(t)
   }, [api, reading])
@@ -273,11 +460,39 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
     const k = devSheet.current
     devSheet.current = null
     const rows = data.history.filter((l) => l.date === data.today)
-    const g: Gain = { xp: 15, levelUp: null, dayNowSafe: true, streak: 13, milestone: null, freezeEarned: false }
+    const g: Gain = { xp: 15, levelUp: null, dayNowSafe: true, streak: 13, milestone: null, freezeEarned: false, gold: false }
     if (k === 'logged') setSheet({ kind: 'logged', rows, gain: g })
     if (k === 'milestone') setSheet({ kind: 'milestone', days: 7, freezeEarned: true })
     if (k === 'streak') setSheet({ kind: 'streak' })
-  }, [data])
+    if (k === 'day') setSheet({ kind: 'day', streak: 13, gold: false, saved: false })
+    if (k === 'saved') setSheet({ kind: 'day', streak: 13, gold: false, saved: true })
+    if (k === 'daypage') setDay(data.today)
+    if (k === 'meal') {
+      const l = meals(rows).at(-1)!.logs
+      setOpen({ rows: l, logs: l, date: l[0].date, time: l[0].time, pick: l[0].id })
+    }
+    if (k === 'check') setChecking(true)
+    if (k === 'week' || k === 'year' || k === 'first') setRecap(k)
+    if (k === 'month') setMonth(true)
+  }, [api, data])
+
+  // The very first time he opens it, and the week when he taps the Sunday alert.
+  // A tap on the streak widget opens the streak.
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('go') === 'streak') setSheet({ kind: 'streak' })
+    if (new URLSearchParams(location.search).has('go')) history.replaceState(null, '', location.pathname)
+  }, [])
+  const [held, setHeld] = useState<{ logs: FoodLog[]; pic?: KeptPhoto } | null>(null)
+  const [recap, setRecap] = useState<'week' | 'year' | 'first' | null>(() => {
+    const q = new URLSearchParams(location.search)
+    if (q.has('week')) return 'week'
+    return !q.has('demo') && !localStorage.getItem('saulog-first') ? 'first' : null
+  })
+  const closeRecap = () => {
+    if (recap === 'first') localStorage.setItem('saulog-first', '1')
+    if (recap === 'week' && new URLSearchParams(location.search).has('week')) history.replaceState(null, '', location.pathname)
+    setRecap(null)
+  }
 
   // A cached day from yesterday is not today's: refetch when the date moves on.
   useEffect(() => {
@@ -286,26 +501,58 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
 
   const view = useMemo(() => {
     if (!data) return null
-    const history = data.history
+    const history = data.history.filter((l) => !gone.has(l.id))
     const todayLogs = history.filter((l) => l.date === today)
-    const r = rewardsOf(data, today)
-    const dates = new Set([...data.days.map((d) => d.date), ...data.restDays, ...data.workoutDays])
+    const r = rewardsOf({ ...data, history }, today)
+    const dates = new Set([...data.days.map((d) => d.date), ...data.restDays, ...data.workoutDays, ...(data.activity ?? []).map((a) => a.date)])
+    for (const d of r.rested) dates.add(d)
     for (const l of history) dates.add(l.date)
-    if (!todayLogs.length && !data.restDays.includes(today) && !data.workoutDays.includes(today)) dates.delete(today)
+    if (!r.todayCounts) dates.delete(today)
     const hist = habits(history, today)
     const card = nextCard(todayLogs, hist, localTime(now))
     return {
       eaten: totals(todayLogs),
+      logs: todayLogs,
       meals: meals(todayLogs),
       rewards: r,
       streak: r.streak,
       loggedToday: r.todayCounts,
+      history,
+      dates,
       week: week(dates, today, r.frozen),
       card,
       hist,
       usual: usualFoods(history, card.slot, today),
     }
-  }, [data, today, now])
+  }, [data, today, now, gone])
+
+  // The 1 on the app picture while today does not count yet.
+  const counts = view?.loggedToday
+  useEffect(() => {
+    if (counts !== undefined) void navigator.setAppBadge?.(counts ? 0 : 1).catch(() => {}) // only a Home Screen app has one
+  }, [counts])
+
+  // Photos his Mac found, with what he fixed on the same meal before.
+  const found = useMemo(
+    () => snaps.filter((s) => !s.own && s.rows?.length).map((s) => ({ ...s, rows: remembered(s.rows!, data?.history ?? []) })),
+    [snaps, data],
+  )
+  const loadMonth = useCallback(
+    async (from: string, to: string) => {
+      const [logs, photos] = await Promise.all([api.logsBetween(from, to), api.snaps.kept(from, to)])
+      return { logs, photos }
+    },
+    [api, edits], // eslint-disable-line
+  )
+
+  // One short line when the day is over: after 21:00 with dinner in, once.
+  useEffect(() => {
+    if (!view || now.getHours() < 21 || snaps.length || !view.logs.some((l) => mealName(l.time) === 'Dinner')) return
+    const key = userKey('daydone', storedUser(localStorage))
+    if (localStorage.getItem(key) === today) return
+    localStorage.setItem(key, today)
+    onToast(`Day done. ${fmt(view.eaten.kcal)} kcal, ${fmt(view.eaten.protein)} g protein.`)
+  }, [view, now, today, snaps.length]) // eslint-disable-line
 
   // One tap: the rows show at once, the saves run behind them, Undo removes them again.
   // Each food is saved on its own, so one failed save never loses the others.
@@ -335,7 +582,7 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
     })
     if (!rows.length) return onToast('Not saved. Check your connection and tap again.')
     const g = gainOf(rewardsOf(data, today), rewardsOf({ ...data, history: [...data.history, ...rows] }, today))
-    if (g.milestone && firstTime(g.milestone, today)) setSheet({ kind: 'milestone', days: g.milestone, freezeEarned: g.freezeEarned })
+    celebrate(g, false)
     const names = rows.map((r) => shortName(r.name)).join(', ')
     onToast(
       lost.length ? `Saved ${names}. Not saved: ${lost.map((u) => shortName(u.name)).join(', ')}` : `${names} logged${g.xp ? ` · +${g.xp} XP` : ''}`,
@@ -343,19 +590,28 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
     )
   }
 
+  const mood: Mood = view
+    ? moodOf({ counts: view.loggedToday, hour: now.getHours(), streak: view.streak, gold: view.rewards.gold, frozenYesterday: view.rewards.frozen.has(addDays(today, -1)) })
+    : 'sleepy'
+  // Dev only: &mood=furious shows one mood for screenshots.
+  const asked = import.meta.env.DEV ? (new URLSearchParams(location.search).get('mood') as Mood | null) : null
+  const face = asked && MOODS.includes(asked) ? asked : mood
+
+  const streak = view && (
+    <button className={`streak ${flameClass(view.rewards)}`} aria-label={`${view.streak} day streak. Open streak`} onClick={() => setSheet({ kind: 'streak' })}>
+      <FlameIcon />
+      {view.streak}
+    </button>
+  )
+  const puller = pull > 0 && (
+    <span className="pull-flame" aria-hidden="true" style={{ height: pull, '--stretch': 0.6 + pull / 70 } as React.CSSProperties}>
+      <FlameIcon />
+    </span>
+  )
   const header = (
     <header className="header">
-      <h1 className="header-title">Kain</h1>
-      {view && (
-        <button
-          className={view.streak > 0 ? 'pill pill-reward' : 'pill'}
-          aria-label={`${view.streak} day streak. Open streak`}
-          onClick={() => setSheet({ kind: 'streak' })}
-        >
-          <FlameIcon />
-          {view.streak}
-        </button>
-      )}
+      <h1 className="header-title">Today</h1>
+      {streak}
     </header>
   )
 
@@ -363,8 +619,13 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
     return (
       <>
         {header}
-        <section className="glass card small muted">
-          {error ? `Could not load your day: ${error}` : 'Loading your day'}
+        <section className="card small muted">
+          {error ? 'No internet, so no day yet. ' : 'Loading your day'}
+          {error && (
+            <button className="link-btn" onClick={() => void refresh()}>
+              Try again
+            </button>
+          )}
         </section>
         {footer}
       </>
@@ -373,158 +634,262 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
 
   const kcalTarget = data.targets?.kcal ?? 0
   const proteinTarget = data.targets?.protein ?? 0
-  const kcalLeft = kcalTarget - view.eaten.kcal
-  const next = view.hist.find((h) => h.id === view.card.slot)
-  const usual = next ? usualMeal(view.usual, next.days) : []
-  const ready = snaps.filter((s) => s.rows?.length)
-  const early = next && next.id !== slotOf(localTime(now)) // logged ahead of its own time of day
+  const picOf = (logs: FoodLog[]) => kept.find((p) => logs.some((l) => p.logs.includes(l.id)))
+  // The newest meal with a photo fills the top of the page.
+  const top = view.meals.findLast((m) => picOf(m.logs))
+  const topPic = top && picOf(top.logs)
+  const waiting = snaps.filter((s) => !s.rows?.length)
+  // The photo he taps grows into the page, where the phone can do that.
+  const openLogs = (logs: FoodLog[], pic?: KeptPhoto, pick?: string) => {
+    const show = () => setOpen({ rows: logs, logs, pic, pick, date: logs[0].date, time: logs[0].time })
+    const img = pic && document.querySelector<HTMLElement>(`img[src="${CSS.escape(pic.photo)}"]`)
+    if (!img || !document.startViewTransition || calm()) return show()
+    img.style.viewTransitionName = 'meal'
+    document.startViewTransition(() => {
+      img.style.viewTransitionName = ''
+      flushSync(show)
+    })
+  }
+  const over = kcalTarget > 0 && view.eaten.kcal > kcalTarget
+  const proteinDone = proteinTarget > 0 && view.eaten.protein >= proteinTarget
+  const strip = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6))
+  const bar = Math.max(kcalTarget, view.eaten.kcal)
+
+  const sunday = new Date(`${today}T12:00`).getDay() === 0
+  const newYear = today.slice(5) === '12-31' || today.slice(5) < '01-08'
+  const pages = (
+    <>
+      {recap === 'first' && <FirstOpen onClose={closeRecap} />}
+      {recap === 'week' && <WeekPage today={today} history={view.history} photos={kept} workoutDays={data.workoutDays} onClose={closeRecap} />}
+      {recap === 'year' && <YearStory today={today} history={view.history} photos={kept} workoutDays={data.workoutDays} best={view.rewards.best} load={loadMonth} onClose={closeRecap} />}
+      {checking && found.length > 0 && !open && (
+        <CheckMeals snaps={found} today={today} onAnswer={answer} onChange={(s) => setOpen({ rows: s.rows!, snap: s, pic: s, date: s.date, time: s.time })} onClose={() => setChecking(false)} />
+      )}
+      {open && (
+        <MealView
+          title={`${mealName(open.time)}, ${open.date === today ? '' : `${dayName(open.date)}, `}${open.time}`}
+          photo={open.pic?.photo}
+          rows={open.rows}
+          pick={open.pick}
+          draft={!!open.snap}
+          history={data.history}
+          onSave={(items, removed) => saveOpen(open, items, removed)}
+          onDelete={open.logs && (() => dropMeal(open.logs!, open.pic))}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {held && (
+        <div className="sheet-backdrop" onClick={() => setHeld(null)}>
+          <section className="sheet" role="dialog" aria-label="Meal" onClick={(e) => e.stopPropagation()}>
+            <span className="sheet-grip" />
+            <h2 className="card-title">
+              {mealName(held.logs[0].time)}, {held.logs[0].time}
+            </h2>
+            <button className="btn btn-out sheet-btn" onClick={() => (setHeld(null), openLogs(held.logs, held.pic))}>
+              Change
+            </button>
+            <button className="btn btn-out sheet-btn" onClick={() => (setHeld(null), void copyMeal(held.logs))}>
+              Copy to today
+            </button>
+            <HoldButton onDone={() => (setHeld(null), dropMeal(held.logs, held.pic))}>Delete</HoldButton>
+          </section>
+        </div>
+      )}
+    </>
+  )
+  const dayPage = day && !open && (
+    <DaySheet day={day} today={today} logs={view.history.filter((l) => l.date === day)} photos={kept} kcalTarget={kcalTarget} onMeal={openLogs} onHold={(logs, pic) => setHeld({ logs, pic })} onClose={() => setDay(null)} />
+  )
+
+  if (month)
+    return (
+      <>
+        <Month today={today} history={view.history} kcalTarget={kcalTarget} load={loadMonth} onMeal={openLogs} onHold={(logs, pic) => setHeld({ logs, pic })} onClose={() => setMonth(false)} />
+        {pages}
+      </>
+    )
 
   return (
     <>
-      {header}
-
-      {error && (
-        <p className="small muted offline-note">Showing your last saved day. Could not refresh: {error}</p>
+      {puller}
+      {top && topPic ? (
+        <Hold as="section" className="hero" aria-label={`${top.label}, ${top.time}`} onHold={() => setHeld({ logs: top.logs, pic: topPic })}>
+          <MealPhoto className="hero-photo" photo={topPic.photo} rows={top.logs} top={28} bottom={70} onPick={(id) => openLogs(top.logs, topPic, id)} />
+          <div className="hero-top">
+            <h1 className="header-title">{headline('logged', top.logs[0].id, top.label)}</h1>
+            {streak}
+          </div>
+          <div className="ask">
+            <div className="line">
+              <h2 className="card-title">
+                {top.label}, {top.time}
+              </h2>
+              <b className="card-title">{fmt(top.totals.kcal)} kcal</b>
+            </div>
+            <p>{macros(top.totals)}</p>
+            <div className="answers">
+              <button className="btn btn-out" onClick={() => openLogs(top.logs, topPic)}>
+                Change
+              </button>
+            </div>
+          </div>
+        </Hold>
+      ) : (
+        header
       )}
 
-      <input
-        ref={cameraRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          e.target.value = ''
-          if (file) void snap(file)
-        }}
-      />
-      {snaps.length > 0 && (
-        <section className="glass card snaps" aria-label="Meals to check">
-          <h2 className="card-title">Did you eat this?</h2>
-          {snaps.map((s) => (
-            <div key={s.id} className="snap">
-              {s.photo && <img src={s.photo} alt="Your meal" className="snap-photo" />}
-              <div className="snap-main">
-                <b>
-                  {s.date === today ? '' : `${s.date === addDays(today, -1) ? 'Yesterday' : s.date} `}
-                  {s.time}
-                  {s.rows?.length ? ` · ${fmt(s.rows.reduce((t, r) => t + r.kcal, 0))} kcal` : ''}
-                </b>
-                <small className="muted">
-                  {s.rows?.length
-                    ? s.rows.map((r) => `${shortName(r.name)} ${gramsLabel(r.grams)}`).join(', ')
-                    : s.rows
-                      ? 'No food found in this photo'
-                      : 'Waiting for your Mac to read it'}
-                </small>
-                <div className="snap-answer">
-                  <button className="btn btn-out" disabled={answering} onClick={() => void answer([s], false)}>
-                    {s.rows?.length ? 'No' : 'Remove'}
-                  </button>
-                  <button className="btn btn-out" disabled={answering} onClick={() => setCapture({ mode: 'plate', snap: s })}>
-                    {s.rows?.length ? 'Change' : 'Type it'}
-                  </button>
-                  {!!s.rows?.length && (
-                    <button className="btn" disabled={answering} onClick={() => void answer([s], true)}>
-                      Yes
+      {error && <p className="small muted offline-note">No internet. This is your last saved day.{' '}
+        <button className="link-btn" onClick={() => void refresh()}>
+          Try again
+        </button>
+      </p>}
+
+      <nav className="strip" aria-label="Last seven days">
+        {strip.map((d) => (
+          <button key={d} aria-current={d === today ? 'date' : undefined} aria-label={dayName(d)} onClick={() => setDay(d)}>
+            {dayName(d)[0]}
+            <b>{Number(d.slice(8))}</b>
+            <i className={view.dates.has(d) ? 'on' : view.rewards.frozen.has(d) ? 'ice' : undefined} />
+          </button>
+        ))}
+      </nav>
+
+      {(sending.length > 0 || waiting.length > 0 || found.length > 0) && (
+        <section className="news" aria-label="New photos">
+          {sending.map((s) => (
+            <div key={s.photo} className="news-row" role="status">
+              {s.failed ? (
+                <img src={s.photo} alt="" />
+              ) : (
+                <span className="scan">
+                  <img src={s.photo} alt="" />
+                </span>
+              )}
+              <div>
+                <h2 className="card-title">
+                  {mealName(s.time)}, {s.time}
+                </h2>
+                <p className="muted">{s.failed ? 'Not sent. Check your internet and keep the app open.' : 'Sending your photo. Keep the app open.'}</p>
+                {s.failed && (
+                  <div className="row">
+                    <button className="link-btn" onClick={() => void snap(s.file, s)}>
+                      Try again
                     </button>
-                  )}
-                </div>
+                    <button className="link-btn" onClick={() => forget(s)}>
+                      Remove
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           ))}
-          {ready.length > 1 && (
-            <button className="btn" disabled={answering} onClick={() => void answer(ready, true)}>
-              Yes to all {ready.length}
+          {waiting.map((s) => (
+            <div key={s.id} className="news-row">
+              {s.photo && (
+                <span className={s.rows ? undefined : 'scan'}>
+                  <img src={s.photo} alt="" />
+                </span>
+              )}
+              <div>
+                <h2 className="card-title">{s.rows ? headline('nofood', s.id) : `${mealName(s.time)}, ${s.date === today ? '' : `${dayName(s.date)}, `}${s.time}`}</h2>
+                {s.rows ? (
+                  <div className="row">
+                    <button className="link-btn" onClick={() => (void answer(s, false), onCamera())}>
+                      Try again
+                    </button>
+                    <button className="link-btn" onClick={() => setCapture({ mode: 'plate', snap: s })}>
+                      Type it
+                    </button>
+                    <button className="link-btn" onClick={() => void answer(s, false)}>
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <p className="muted">
+                    {now.getTime() - s.since < 5 * 60_000 ? 'Working out the weights. You can close the app.' : 'Your Mac works out the weights when it is on.'}
+                  </p>
+                )}
+              </div>
+            </div>
+          ))}
+          {found.length > 0 && (
+            <button className="news-row" onClick={() => setChecking(true)}>
+              {found[0].photo && <img src={found[0].photo} alt="" />}
+              <div>
+                <h2 className="card-title">{found.length === 1 ? '1 meal to check' : `${found.length} meals to check`}</h2>
+                <p className="muted">From your photos. Swipe yes or no.</p>
+              </div>
+              <span className="btn">Check</span>
             </button>
           )}
         </section>
       )}
+
+      {(sunday || newYear) && (
+        <button className="news-row recap-row" onClick={() => setRecap(newYear ? 'year' : 'week')}>
+          <MoodPic mood="proud" size={56} />
+          <b className="card-title">{newYear ? 'Your year in food' : 'Your week'}</b>
+          <ChevronRightIcon />
+        </button>
+      )}
+      {view.logs.length > 0 && <AskAlerts />}
+
       <section aria-label="Today">
-        <p className="lead-number">{fmt(kcalTarget > 0 ? Math.abs(kcalLeft) : view.eaten.kcal)}</p>
-        <p className="lead-label">{kcalTarget > 0 ? (kcalLeft >= 0 ? 'kcal left today' : 'kcal over today') : 'kcal eaten today'}</p>
-        {kcalTarget > 0 && (
-          <>
-            <div className="bar-row">
-              <span>Calories</span>
-              <span className="muted">
-                {fmt(view.eaten.kcal)} of {fmt(kcalTarget)}
-              </span>
-            </div>
-            <Bar value={view.eaten.kcal} target={kcalTarget} />
-          </>
-        )}
-        <div className="bar-row">
-          <span>Protein</span>
-          <span className="muted">
-            {fmt(view.eaten.protein)}
-            {proteinTarget > 0 && ` of ${fmt(proteinTarget)}`} g
-          </span>
-        </div>
-        {proteinTarget > 0 && <Bar value={view.eaten.protein} target={proteinTarget} />}
-      </section>
-
-      <section className="glass card" aria-label="Next meal">
-        <p className="eyebrow">{next ? `Next, around ${next.usual}` : 'Anything else today?'}</p>
-        <h2 className="card-title">{next?.label ?? 'Snack'}</h2>
-        {usual.length > 0 && (
-          <p className="detail">
-            <ClockIcon />
-            <span>Your usual: {usual.map((u) => `${shortName(u.name)} ${gramsLabel(u.grams)}`).join(', ')}</span>
-          </p>
-        )}
-        <div className="card-foot">
-          {usual.length > 0 ? (
-            <button className="btn btn-out" onClick={() => void logUsual(usual, early ? next!.usual : undefined)}>
-              <CheckIcon />
-              Log usual
-            </button>
-          ) : (
-            <span className="small muted">1 photo</span>
-          )}
-          <button className="btn" onClick={openCamera}>
-            <CameraIcon />
-            Snap it
-          </button>
-        </div>
-      </section>
-
-      {view.meals.map((m) => (
-        <section key={m.id} aria-label={m.label}>
-          <div className="list-head">
-            <h2 className="list-title">{m.label}</h2>
-            <span>
-              {m.logs[0].time} · {fmt(m.totals.kcal)} kcal
-            </span>
+        <div className="day-line">
+          <div>
+            <p className="number">
+              <Count value={view.eaten.kcal} />
+            </p>
+            <p className="small muted">{kcalTarget > 0 ? `of ${fmt(kcalTarget)} kcal eaten` : 'kcal eaten today'}</p>
           </div>
-          <ul className="list">
-            {m.logs.map((l) => (
-              <li key={l.id} className={l.id.startsWith('temp-') ? 'list-row saving' : 'list-row'}>
-                <span className="list-main">
-                  <b>{l.name}</b>
-                  <small>{gramsLabel(l.grams)}</small>
-                </span>
-                <button
-                  className="list-end"
-                  aria-label={`${l.name}, ${fmt(l.kcal)} kcal. Remove`}
-                  onClick={() => onToast(shortName(l.name), { label: 'Remove', run: () => void undoRows([l]) })}
-                >
-                  <b>{fmt(l.kcal)} kcal</b>
-                  <small>{fmt(l.protein)} g protein</small>
-                </button>
-              </li>
+          <div>
+            <b className="card-title">
+              {proteinDone && <CheckIcon className="tick" />}
+              {fmt(view.eaten.protein)}
+              {proteinTarget > 0 && ` of ${fmt(proteinTarget)}`} g
+            </b>
+            <p className="small muted">protein</p>
+          </div>
+        </div>
+        {bar > 0 && (
+          <div className="bar bar-meals" role="img" aria-label={view.meals.map((m) => `${m.label} ${fmt(m.totals.kcal)} kcal`).join(', ') || 'Nothing eaten yet'}>
+            {view.meals.map((m) => (
+              <i key={m.id} style={{ width: `${(m.totals.kcal / bar) * 100}%` }} />
             ))}
-          </ul>
-        </section>
-      ))}
+            {over && <u style={{ left: `${(kcalTarget / bar) * 100}%` }} />}
+          </div>
+        )}
+        {over && <p className="small muted">{headline('over', today)}</p>}
+      </section>
 
-      {footer}
+      <div>
+        {!view.logs.length && !sending.length && !waiting.length && (
+          <div className="empty-day">
+            <MoodPic mood={face} size={170} />
+            <h2 className="card-title">{view.loggedToday ? headline('empty', today) : pickLine(MOOD_LINES[face], today + face)}</h2>
+            <button className="btn" onClick={onCamera}>
+              <CameraIcon />
+              Take a photo
+            </button>
+          </div>
+        )}
+        <MealList logs={top ? view.logs.filter((l) => !top.logs.includes(l)) : view.logs} photos={kept} onMeal={openLogs} onHold={(logs, pic) => setHeld({ logs, pic })} />
+        <button className="list-row way-in" onClick={() => setMonth(true)}>
+          <CalendarIcon />
+          <b className="list-main">Other days</b>
+        </button>
+        <button className="list-row way-in" onClick={() => setCapture({ mode: 'plate' })}>
+          <TypeIcon />
+          <b className="list-main">Log without a photo</b>
+        </button>
+      </div>
+
+      {dayPage}
+      {pages}
 
       {sheet?.kind === 'logged' && (() => {
         const rows = sheet.rows
-        const slot = slotOf(rows[0]?.time ?? localTime())
-        const label = SLOTS.find((x) => x.id === slot)!.label
+        const label = mealName(rows[0]?.time ?? localTime())
         const added = totals(rows)
         const kLeft = (data.targets?.kcal ?? 0) - view.eaten.kcal
         const pLeft = (data.targets?.protein ?? 0) - view.eaten.protein
@@ -560,25 +925,48 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
           />
         )
       })()}
-      {sheet?.kind === 'milestone' && (
-        <Milestone days={sheet.days} rewards={view.rewards} freezeEarned={sheet.freezeEarned} onDone={() => setSheet(null)} />
-      )}
-      {sheet?.kind === 'streak' && (
-        <StreakSheet rewards={view.rewards} week={view.week} canRest={!view.loggedToday && !view.rewards.one} onRest={restToday} onClose={() => setSheet(null)} />
+      {sheet?.kind === 'milestone' && <BigDay days={sheet.days} photos={kept.map((p) => p.photo)} freezeEarned={sheet.freezeEarned} onDone={closeSheet} />}
+      {sheet?.kind === 'day' && <DayMoment streak={sheet.streak} gold={sheet.gold} saved={sheet.saved} onDone={closeSheet} />}
+      {sheet?.kind === 'streak' && !day && !open && (
+        <StreakPage
+          rewards={view.rewards}
+          mood={face}
+          today={today}
+          week={view.week}
+          dates={view.dates}
+          history={view.history}
+          photos={kept}
+          canRest={!view.loggedToday}
+          onRest={restToday}
+          onDay={setDay}
+          onClose={() => setSheet(null)}
+          onToast={onToast}
+          settings={footer}
+        />
       )}
 
       {capture && (
         <Suspense fallback={<div className="capture-wait" />}>
         <Capture
           mode={capture.mode}
+          backdrop={kept[0]?.photo}
           initialFile={capture.file}
+          onSnap={(f) => void snap(f)}
           snap={capture.snap}
           history={data.history}
           usual={view.usual}
           onUsual={(u) => void logUsual([u])}
-          saveRows={capture.snap ? (items) => saveChanged(capture.snap!, items) : api.saveMeal}
+          saveRows={
+            capture.snap
+              ? async (items) => {
+                  const rows = await settle(capture.snap!, items.map((i) => toRow(i, capture.snap!.date, capture.snap!.time)))
+                  if (rows === false) throw new Error('not saved')
+                  return rows
+                }
+              : api.saveMeal
+          }
           onClose={() => setCapture(null)}
-          onLogged={capture.snap ? (rows) => snapLogged(rows) : logged}
+          onLogged={capture.snap ? () => (setCapture(null), onToast('Logged')) : logged}
         />
         </Suspense>
       )}

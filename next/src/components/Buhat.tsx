@@ -19,11 +19,14 @@ import {
   isBest,
   sameExercise,
   restSeconds,
-  isBodyweight,
   isTimed,
   setLabel,
   setsLabel,
   todaySplit,
+  climb,
+  ORDER,
+  readWorkout,
+  similarTo,
   workedToday,
   type SplitName,
   type WorkoutRow,
@@ -31,7 +34,6 @@ import {
 } from '../lib/buhat'
 import type { KainData } from '../lib/food'
 import { openCard, type CardSet, type Draft, type SetQueue } from '../lib/set-queue'
-import { stepWeight } from '../lib/step-weight'
 import { userKey } from '../lib/user-store'
 import { closeClock, createSessionQueue, finishClock, resumeClock, sessionFields, workoutDay, type SessionRow, type SessionTimes } from '../lib/session-sync'
 import { gain as gainOf } from '../lib/rewards'
@@ -40,7 +42,10 @@ import { BodyMap } from './BodyMap'
 import { planId, WorkoutPlans } from './WorkoutPlans'
 import { LIFTS, type LiftName } from '../lib/lifts'
 import { Segmented } from './Segmented'
-import { BuhatIcon, CheckIcon, ChevronRightIcon, ClockIcon, MedalIcon, MinusIcon, PlayIcon, PlusIcon, SwapIcon } from './Icons'
+import { MoodPic, Wheel } from './Moves'
+import { useAwake } from '../lib/awake'
+import { playRestOver, wakeSound } from '../lib/sound'
+import { CheckIcon, ChevronRightIcon, PlayIcon, PlusIcon, SwapIcon } from './Icons'
 
 export type BuhatApi = {
   uid: string // the account, part of every key on the phone
@@ -100,6 +105,7 @@ function NumField({ label, value, decimal, onChange }: { label: string; value: n
       pattern={decimal ? '-?[0-9]*[.,]?[0-9]*' : '[0-9]*'}
       enterKeyHint="done"
       value={text}
+      data-long={text.length > 4 || undefined}
       onFocus={(e) => {
         focused.current = true
         e.currentTarget.select()
@@ -179,7 +185,7 @@ function ManualPanel({ rows, names, start, onClose, onSave }: {
   }
 
   return (
-    <section className="glass card" aria-label="Log by hand">
+    <section className="card" aria-label="Log by hand">
         <h2 className="card-title">Log by hand</h2>
         <label className="field">
           Exercise
@@ -237,40 +243,119 @@ function ManualPanel({ rows, names, start, onClose, onSave }: {
   )
 }
 
-// Option A (Edwin picked 1 Dec 2026): one big button, prefilled with the set to log. While
-// resting, the countdown runs inside it; tapping it still logs the next set at once.
-function LogButton({ n, name, set, rest, saving, onLog }: { n: number; name: string; set: WSet; rest: Rest | null; saving: boolean; onLog: () => void }) {
-  const [now, setNow] = useState(Date.now())
-  const buzzed = useRef(false)
-  useEffect(() => {
-    if (!rest) return
-    buzzed.current = false
-    const t = window.setInterval(() => setNow(Date.now()), 250)
-    return () => window.clearInterval(t)
-  }, [rest])
-  const left = rest ? Math.max(0, (rest.endAt - now) / 1000) : 0
-  useEffect(() => {
-    if (rest && left <= 0 && !buzzed.current) {
-      buzzed.current = true
-      navigator.vibrate?.([200, 100, 200])
-    }
-  }, [rest, left])
-  const frac = rest && rest.total > 0 ? left / rest.total : 0
-  const what = `${setLabel(set, name)}${set.weight < 0 ? ' assisted' : ''}`
+// One line of the table: kilos, reps, tick. The numbers are typed in place.
+function SetRow({ n, set, state, timed, busy, onChange, onKg, onTick }: {
+  n: number
+  set: WSet
+  state: 'done' | 'now' | 'later'
+  timed: boolean
+  busy: boolean
+  onChange: (s: WSet) => void
+  onKg: (s: WSet) => void // opens the wheel
+  onTick: () => void
+}) {
+  const [draft, setDraft] = useState(set)
+  useEffect(() => setDraft(set), [set.weight, set.reps]) // eslint-disable-line
+  // A logged set is saved when he leaves the field, not on every key.
+  const edit = (s: WSet) => (setDraft(s), state === 'now' && onChange(s))
+  const help = draft.weight < 0
   return (
-    <button
-      className={rest ? 'log-big resting' : 'log-big'}
-      disabled={saving}
-      onClick={onLog}
-      aria-label={`Log set ${n}, ${what}${rest ? `, rest ${left > 0 ? mmss(Math.ceil(left)) + ' left' : 'done'}` : ''}`}
-    >
-      {rest && <span className="log-rest-fill" style={{ transform: `scaleX(${frac})` }} aria-hidden="true" />}
-      <span className="log-big-text">
+    <li className={`set-row ${state}`} onBlur={() => state === 'done' && (draft.weight !== set.weight || draft.reps !== set.reps) && onChange(draft)}>
+      <b>Set {n}</b>
+      <fieldset disabled={state === 'later'}>
+        <label>
+          <button className="num-field" aria-label={`Set ${n}, ${Math.abs(draft.weight)} ${help ? 'kilos of help' : 'kilos'}. Change`} onClick={() => onKg(draft)}>
+            {Math.abs(draft.weight)}
+          </button>
+          {help ? 'kg help' : 'kg'}
+        </label>
+        <label>
+          <NumField label={`Set ${n}, ${timed ? 'seconds' : 'reps'}`} value={draft.reps} decimal={false} onChange={(reps) => edit({ ...draft, reps })} />
+          {timed ? 'sec' : 'reps'}
+        </label>
+      </fieldset>
+      <button className="set-tick" aria-label={state === 'done' ? `Set ${n} done, tap to take it back` : `Set ${n} done`} aria-pressed={state === 'done'} disabled={busy || state === 'later'} onClick={onTick}>
         <CheckIcon />
-        Log set {n}
-      </span>
-      {rest && <span className="log-rest-time">{left > 0 ? `Rest ${mmss(Math.ceil(left))}` : 'Rest done'}</span>}
-    </button>
+      </button>
+    </li>
+  )
+}
+
+const KILOS = Array.from({ length: 401 }, (_, i) => i / 2)
+
+function KgSheet({ set, onDone, onClose }: { set: WSet; onDone: (s: WSet) => void; onClose: () => void }) {
+  const [kg, setKg] = useState(Math.abs(set.weight))
+  const [values] = useState(() => [...new Set([...KILOS, Math.abs(set.weight)])].sort((a, b) => a - b))
+  const help = set.weight < 0
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <section className="sheet" role="dialog" aria-modal="true" aria-label="Kilos" onClick={(e) => e.stopPropagation()}>
+        <span className="sheet-grip" />
+        <h2 className="sheet-title">{help ? 'Kilos of help' : 'Kilos'}</h2>
+        <Wheel label={help ? 'Kilos of help' : 'Kilos'} values={values} value={kg} show={(n) => `${n} kg`} onChange={setKg} />
+        <label className="type-kg small muted">
+          Or type it
+          <NumField label="Type the kilos" value={kg} decimal onChange={(n) => setKg(Math.abs(n))} />
+        </label>
+        <button className="btn sheet-btn" onClick={() => onDone({ ...set, weight: help ? -kg || 0 : kg })}>
+          Done
+        </button>
+      </section>
+    </div>
+  )
+}
+
+// Slow breathing, 4 seconds in and 6 out: about six breaths a minute, the pace used to calm the
+// heart down. Then 3, 2, 1, Go, and it closes itself.
+function RestScreen({ rest, next, onEnd }: { rest: Rest; next: string; onEnd: () => void }) {
+  const [now, setNow] = useState(Date.now())
+  const [from] = useState(Date.now)
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 200)
+    return () => window.clearInterval(t)
+  }, [])
+  const left = Math.ceil((rest.endAt - now) / 1000)
+  const over = left <= 0
+  useEffect(() => {
+    if (!over) return
+    if (Date.now() - rest.endAt > 2000) return onEnd() // the phone slept through it
+    playRestOver()
+    const t = window.setTimeout(onEnd, 800)
+    return () => window.clearTimeout(t)
+  }, [over]) // eslint-disable-line
+  const last = left <= 3
+  return (
+    <div className="page rest" role="dialog" aria-modal="true" aria-label="Rest">
+      <p className="card-title">{last ? '' : ((now - from) / 1000) % 10 < 4 ? 'Breathe in' : 'Breathe out'}</p>
+      <div className={last ? 'breath is-last' : 'breath'}>
+        <p key={last ? left : 'time'} className="rest-time" role="timer">
+          {over ? 'Go' : last ? left : mmss(left)}
+        </p>
+      </div>
+      <p className="muted">{next}</p>
+      <button className="btn btn-out btn-tall" autoFocus onClick={onEnd}>
+        Skip rest
+      </button>
+    </div>
+  )
+}
+
+function DayMuscles({ names }: { names: string }) {
+  const m = useMemo(() => workedToday(names.split('|')), [names])
+  return <BodyMap main={m.main} helper={m.helper} />
+}
+
+function Climb({ points }: { points: number[] }) {
+  if (points.length < 2) return null
+  const lo = Math.min(...points)
+  const span = Math.max(...points) - lo || 1
+  const at = points.map((p, i) => [6 + (i / (points.length - 1)) * 288, 50 - ((p - lo) / span) * 40])
+  const end = at[at.length - 1]
+  return (
+    <svg className="climb" viewBox="0 0 300 58" role="img" aria-label={`Your last ${points.length} times, ${points[points.length - 1] >= points[0] ? 'going up' : 'going down'}`}>
+      <polyline pathLength={1} points={at.map((p) => p.join(',')).join(' ')} />
+      <circle cx={end[0]} cy={end[1]} r="5" />
+    </svg>
   )
 }
 
@@ -288,6 +373,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
   const [selected, setSelected] = useState<number | null>(null)
   const [edit, setEdit] = useState<WSet | null>(null)
   const [, setEditing] = useState(false)
+  const [more, setMore] = useState<Record<string, number>>({}) // sets added to an exercise today
   const [saving, setSaving] = useState(false)
   const [waiting, setWaiting] = useState(() => api.sets.waiting())
   // n: a new number on every opening, so the card always starts fresh.
@@ -296,7 +382,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
   const [rest, setRest] = useState<Rest | null>(() => {
     try {
       const r = JSON.parse(localStorage.getItem(REST_KEY) || 'null') as Rest | null
-      return r && r.endAt > Date.now() - 60_000 ? r : null
+      return r && r.endAt > Date.now() ? r : null
     } catch {
       return null
     }
@@ -318,6 +404,13 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
   const manualRef = useRef<HTMLDivElement>(null)
   const [added, setAdded] = useState<Record<string, string[]>>(() => readJson<Record<string, string[]>>(ADDED_KEY, {}))
   const [adding, setAdding] = useState<string | null>(null)
+  const SWAPS_KEY = userKey('swaps', api.uid) // 'date|exercise' -> what he does instead, this phone only
+  const [swaps, setSwaps] = useState<Record<string, string>>(() => readJson<Record<string, string>>(SWAPS_KEY, {}))
+  const [kgFor, setKgFor] = useState<{ k: number; set: WSet } | null>(null)
+  const [newBest, setNewBest] = useState<Rest['best']>(null)
+  const [written, setWritten] = useState<string | null>(null)
+  const [drag, setDrag] = useState(0)
+  const dragFrom = useRef<[number, number] | null>(null)
   function addExercise(name: string) {
     const n = name.trim()
     if (!n) return
@@ -439,24 +532,31 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
     const extra = (added[today] ?? [])
       .filter((n) => !base.some((it) => sameExercise(it, n)))
       .map((n) => GUIDE_ALL.find((it) => sameExercise(it, n)) ?? { ex: n, sets: isAssisted(n) ? '3 x 6-10' : '3 x 8-12', cue: 'Added today' })
-    return [...base, ...extra]
-  }, [split, added, today])
-  const states = useMemo(() => (rows ? plan.map((item) => exerciseState(item, rows, today, split)) : []), [rows, plan, split, today])
+    return [...base, ...extra].map((it) => {
+      const name = swaps[`${today}|${it.ex}`]
+      return name ? { ...GUIDE_ALL.find((x) => x.ex === name), ex: name, sets: it.sets, rest: it.rest, cue: `Instead of ${it.ex}` } : it
+    })
+  }, [split, added, today, swaps])
+  const states = useMemo(() => (
+    (rows ? plan.map((item) => {
+      const s = exerciseState(item, rows, today, split)
+      const extra = more[`${today}|${item.ex}`]
+      if (!extra) return s
+      const sets = s.target.sets + extra
+      const complete = s.done.length >= sets
+      return { ...s, target: { ...s.target, sets }, complete, next: complete ? null : s.next ?? s.done.at(-1) ?? null }
+    }) : [])
+  ), [rows, plan, split, today, more])
   const firstOpen = states.findIndex((s) => !s.complete)
   const curIndex = selected !== null && states[selected] && !states[selected].complete ? selected : firstOpen
   const cur = curIndex >= 0 ? states[curIndex] : null
   const shown = edit ?? cur?.next ?? null
   const worked = useMemo(() => workedToday(states.filter((s) => s.done.length).map((s) => s.item.ex)), [states])
-  const planned = useMemo(() => workedToday(plan.map((it) => it.ex)), [plan])
   const allDone = states.length > 0 && firstOpen === -1
   const setsToday = states.reduce((t, s) => t + s.done.length, 0)
   const nextSplit = rows ? rotationNext(rows, today, true) : 'Full Body'
   const days = useMemo(() => (rows ? workoutDays(rows).filter((d) => d.date !== today) : []), [rows, today])
   const timed = !!cur && isTimed(cur.item.ex)
-  const curAssisted = !!cur && (isAssisted(cur.item.ex) || (shown?.weight ?? 0) < 0)
-
-  // The newest set logged today, for Undo.
-  const lastToday = useMemo(() => rows && api.sets.newest(today), [api, rows, today])
 
   // A change is already on the phone and on screen. Give the network a moment before the
   // button works again (no double tap) and before saying "waiting to send".
@@ -467,15 +567,56 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
     return api.sets.waiting() === 0
   }
 
-  function change(field: 'weight' | 'reps', dir: -1 | 1) {
-    if (!shown) return
-    const v = field === 'weight' ? stepWeight(shown.weight, dir, curAssisted) : Math.max(1, shown.reps + dir * (timed ? 5 : 1))
-    setEdit({ ...shown, [field]: v })
+  // Machine taken: swipe the exercise away and a similar one comes.
+  const original = cur ? Object.entries(swaps).find(([k, v]) => k.startsWith(`${today}|`) && v === cur.item.ex)?.[0].slice(11) ?? cur.item.ex : ''
+  const instead = cur && !cur.done.length ? similarTo(original, cur.item.ex, plan.map((it) => it.ex)) : null
+  function swap() {
+    if (!instead) return
+    const { [`${today}|${original}`]: _, ...rest } = swaps
+    const next = instead === original ? rest : { ...rest, [`${today}|${original}`]: instead }
+    setSelected(curIndex)
+    setEdit(null)
+    setSwaps(next)
+    writeJson(SWAPS_KEY, next)
   }
 
-  function setTo(field: 'weight' | 'reps', n: number) {
-    if (!shown) return
-    setEdit({ ...shown, [field]: n })
+  async function saveWritten() {
+    const { done, missed } = readWorkout(written ?? '')
+    if (!done.length) return onToast('Write it like this: Bench press 3x10 60kg')
+    const at = isoLocal()
+    let sending = Promise.resolve()
+    for (const { exercise, sets } of done) {
+      const row = (api.sets.rows() ?? []).find((x) => x.date === today && x.exercise.toLowerCase() === exercise.toLowerCase()) ?? null
+      const opened = row?.sets ?? []
+      sending = api.sets.saveCard({ row, opened, next: [...opened.map((x, from) => ({ ...x, from })), ...sets.map((x) => ({ ...x, at }))], date: today, time: timeNow(), split, exercise })
+    }
+    if (kain && !kain.workoutDays.includes(today)) {
+      const k = { ...kain, workoutDays: [...kain.workoutDays, today] }
+      api.writeKain(k)
+      setKain(k)
+    }
+    setWritten(missed.length ? missed.join('\n') : null)
+    const up = await settle(sending)
+    onToast(missed.length ? `Could not read: ${missed[0]}` : `${count(done.length, 'exercise')} saved${up ? '' : ', waiting to send'}`)
+  }
+
+  // Fix or take back a set that is already logged.
+  async function fixSet(k: number, set: WSet | null) {
+    const row = cur?.row
+    if (!row) return
+    const next = row.sets.flatMap((s, i) => (i !== k ? [{ ...s, from: i }] : set ? [{ ...set, at: s.at, from: i }] : []))
+    if (!set) setRest(null)
+    const up = await settle(api.sets.saveCard({ row, opened: row.sets, next, date: today, time: timeNow(), split, exercise: row.exercise }))
+    onToast(`${set ? `Set ${k + 1} changed` : `Set ${k + 1} taken back`}${up ? '' : ', waiting to send'}`)
+  }
+
+  function nextExercise() {
+    const order = states.map((_, i) => (curIndex + 1 + i) % states.length)
+    const to = order.find((i) => i !== curIndex && !states[i].complete)
+    if (to === undefined) return leave()
+    setSelected(to)
+    setEdit(null)
+    window.scrollTo(0, 0)
   }
 
   // Today's rows that are not in this session's plan (a swap, an extra), shown under the list.
@@ -506,9 +647,9 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
     // Logged by hand today counts like a tracked set: clock runs, rest timer starts.
     if (saved && date === today && !(clock && clock.end !== null)) {
       startClock()
-      const st = plan.find((it) => sameExercise(it, exercise))
-      const total = st ? restSeconds(exerciseState(st, next, today, split).target, st) : 135
-      setRest({ endAt: Date.now() + total * 1000, total, best: null })
+      const st = sets.length > opened.length && plan.find((it) => sameExercise(it, exercise))
+      const total = st ? restSeconds(exerciseState(st, next, today, split).target, st) : 0
+      if (total) setRest({ endAt: Date.now() + total * 1000, total, best: null })
     }
     const up = await settle(sending)
     const what = saved ? `${exercise} ${setsLabel(saved.sets, exercise)}` : `Removed ${exercise}`
@@ -522,6 +663,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
     const best = isBest(rows, cur.item, set)
     const sending = api.sets.log({ row: cur.row, date: today, time: timeNow(), split, exercise: cur.row?.exercise ?? cur.item.ex, set })
     navigator.vibrate?.(15)
+    wakeSound()
     startClock()
     setEdit(null)
     setEditing(false)
@@ -536,9 +678,10 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
     }
     const doneNow = cur.done.length + 1 >= cur.target.sets
     const moreLeft = states.some((s, i) => i !== curIndex && !s.complete)
-    if (!doneNow || moreLeft || best) {
+    if (best) setNewBest({ name: cur.item.ex, set })
+    if (!doneNow || moreLeft) {
       const total = restSeconds(cur.target, cur.item)
-      setRest(total || best ? { endAt: Date.now() + total * 1000, total, best: best ? { name: cur.item.ex, set } : null } : null)
+      setRest(total ? { endAt: Date.now() + total * 1000, total, best: best ? { name: cur.item.ex, set } : null } : null)
     }
     // Pairs: no rest after the first one, so go to its partner, and back after the partner's set.
     const partner = cur.item.rest === 0 ? curIndex + 1 : states[curIndex - 1]?.item.rest === 0 ? curIndex - 1 : -1
@@ -548,14 +691,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
     setSaving(false)
   }
 
-  async function undoLast() {
-    if (!lastToday) return
-    const sending = api.sets.undo(today)
-    setRest(null)
-    onToast('Last set removed')
-    await settle(sending)
-  }
-
+  const dim = useAwake(view === 'today' && (started || (!!clock && clock.end === null && clock.pauseAt === null)))
   const lifting = started || (!!clock && clock.end === null)
   const finished = !!clock && clock.end !== null && !lifting
   const screen = view !== 'today' ? view : lifting ? 'lift' : finished ? 'done' : 'before'
@@ -595,7 +731,6 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
 
   const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
   const setsText = (s: string) => s.replace(/ x /g, ' × ').replace(' /side', ', each side')
-  const moved = (kain?.activity ?? []).filter((a) => a.date === today).reduce((t, a) => t + (a.minutes ?? 0), 0)
 
   const splitChips = picking && (
     <div className="split-chips" role="group" aria-label="Workout">
@@ -635,7 +770,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
         <PlusIcon /> Add exercise
       </button>
     ) : (
-      <section className="glass card" aria-label="Add exercise to today">
+      <section className="card" aria-label="Add exercise to today">
         <label className="field">
           Add any exercise to today
           <input
@@ -665,6 +800,8 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
       </section>
     )
 
+  const liftSeconds = states.reduce((t, s) => t + s.target.sets * (restSeconds(s.target, s.item) + 45), 0)
+
   // Exercises with sets today. A tap opens the sets to fix them.
   const doneRows = (items: { key: string; name: string; sets: WSet[] }[]) =>
     items.map((x) => (
@@ -687,14 +824,50 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
     ...extraRows,
   ]
 
+  const overlays = (
+    <>
+      {dim && <div className="dim" aria-hidden="true" />}
+      {newBest && (
+        <button className="moment" autoFocus onClick={() => setNewBest(null)}>
+          <MoodPic mood="proud" size={220} />
+          <span className="header-title">New best</span>
+          <b className="best-set">{setLabel(newBest.set, newBest.name)}</b>
+          <span className="muted">{newBest.name}</span>
+        </button>
+      )}
+    </>
+  )
+
+  // Today's three to pick from: the one that is next, then the others in his order.
+  const three = ORDER.includes(split) ? ORDER : [split, ...ORDER.slice(0, 2)]
+  const cards = (
+    <div className="pick-cards" role="group" aria-label="Pick a workout">
+      {three.map((x) => {
+        const m = workedToday(GUIDE[x].map((it) => it.ex))
+        return (
+          <button
+            key={x}
+            aria-pressed={x === split}
+            onClick={() => {
+              setOverride(rows && x === todaySplit(rows, today) ? null : x)
+              setSelected(null)
+              setEdit(null)
+            }}
+          >
+            <BodyMap main={m.main} helper={m.helper} />
+            <b>{x}</b>
+          </button>
+        )
+      })}
+    </div>
+  )
+
   const header =
     screen === 'lift' ? (
-      <header className="header">
-        <h1 className="header-title" ref={title} tabIndex={-1}>
-          {split}
-        </h1>
+      <header className="header lift-head">
+        <span className="muted">{cur ? `Exercise ${curIndex + 1} of ${states.length}` : split}</span>
         {!allDone && (
-          <button className="pill" onClick={leave}>
+          <button className="link-btn" onClick={leave}>
             Finish
           </button>
         )}
@@ -703,11 +876,16 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
       <>
         <header className="header">
           <h1 className="header-title" ref={title} tabIndex={-1}>
-            Buhat
+            {screen === 'before' ? split : screen === 'done' ? `${split} done` : 'Gym'}
           </h1>
+          {screen === 'before' && rows && (
+            <button className="link-btn" aria-label="Change workout" aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
+              Change
+            </button>
+          )}
         </header>
         <Segmented
-          label="Buhat"
+          label="Gym"
           items={[
             { id: 'today', label: 'Today' },
             { id: 'plans', label: 'Plans', count: Object.keys(LIFTS).length },
@@ -730,7 +908,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
   }
 
   const loading = !rows && (
-    <section className="glass card small muted">{error ? `Could not load your workouts: ${error}` : 'Loading your workouts'}</section>
+    <section className="card small muted">{error ? `Could not load your workouts: ${error}` : 'Loading your workouts'}</section>
   )
 
   if (screen === 'history') {
@@ -758,6 +936,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
                       <b>{d.splits.join(' + ') || 'Workout'}</b>
                       <small>{fullDate(d.date)}</small>
                     </span>
+                    <DayMuscles names={d.rows.map((x) => x.exercise).join('|')} />
                     <span className="list-end">
                       <small>{count(d.sets, 'set')}</small>
                     </span>
@@ -809,104 +988,74 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
       <>
         {header}
         {loading}
-        {rows && rest?.best && (
-          <div className="best-banner" role="status">
-            <span className="best-icon">
-              <MedalIcon />
-            </span>
-            <span className="best-text">
-              <small>New best</small>
-              <strong>
-                {rest.best.name} {setLabel(rest.best.set, rest.best.name)}
-              </strong>
-            </span>
-            <span className="best-xp">+25 XP</span>
-          </div>
-        )}
         {rows && cur && shown && (
-          <section className="glass card" aria-label="Log a set">
-            <p className="eyebrow">
-              Exercise {curIndex + 1} of {states.length}
-            </p>
-            <h2 className="card-title">{cur.item.ex}</h2>
-            <p className="detail">
-              <ClockIcon />
-              {setsText(cur.item.sets)}, {cur.item.rest === 0 ? `no rest, then ${states[curIndex + 1]?.item.ex}` : `rest ${mmss(restSeconds(cur.target, cur.item))} min`}
-            </p>
-            <p className="detail">
-              <CheckIcon />
-              {cur.item.cue || cur.nudge}
-            </p>
-            {cur.last.length > 0 && (
-              <p className="detail">
-                <BuhatIcon />
-                Last time {setsLabel(cur.last, cur.item.ex)}
-              </p>
-            )}
-            <div className="set-bars" role="img" aria-label={`${cur.done.length} of ${cur.target.sets} sets done`}>
-              {Array.from({ length: cur.target.sets }, (_, i) => (
-                <i key={i} className={i < cur.done.length ? 'on' : ''} />
+          <section
+            key={cur.item.ex}
+            className="lift-now"
+            aria-label="Log your sets"
+            style={drag ? { transform: `translateX(${drag}px) rotate(${drag / 40}deg)`, opacity: 1 - Math.abs(drag) / 400 } : undefined}
+            onTouchStart={(e) => (dragFrom.current = instead ? [e.touches[0].clientX, e.touches[0].clientY] : null)}
+            onTouchMove={(e) => {
+              if (!dragFrom.current) return
+              const x = e.touches[0].clientX - dragFrom.current[0]
+              const y = e.touches[0].clientY - dragFrom.current[1]
+              if (!drag && Math.abs(y) > Math.abs(x)) return void (dragFrom.current = null) // he scrolls
+              setDrag(x)
+            }}
+            onTouchEnd={() => {
+              if (Math.abs(drag) > 110) swap()
+              setDrag(0)
+              dragFrom.current = null
+            }}
+          >
+            <h1 className="lift-title" ref={title} tabIndex={-1}>
+              {cur.item.ex}
+            </h1>
+            {cur.last.length > 0 && <p className="lift-line">Last time {setsLabel(cur.last, cur.item.ex)}</p>}
+            {(cur.item.cue || cur.nudge) && <p className="lift-line">{cur.item.cue || cur.nudge}</p>}
+            {cur.item.rest === 0 && <p className="lift-line">No rest, then {states[curIndex + 1]?.item.ex}</p>}
+            <Climb points={climb(rows, cur.item)} />
+            <ul className="set-table">
+              {Array.from({ length: Math.max(cur.target.sets, cur.done.length + 1) }, (_, k) => (
+                <SetRow
+                  key={k}
+                  n={k + 1}
+                  set={cur.done[k] ?? shown}
+                  state={k < cur.done.length ? 'done' : k === cur.done.length ? 'now' : 'later'}
+                  timed={timed}
+                  busy={saving}
+                  onChange={(set) => (k < cur.done.length ? void fixSet(k, set) : setEdit(set))}
+                  onKg={(set) => setKgFor({ k, set })}
+                  onTick={() => (k < cur.done.length ? void fixSet(k, null) : void logSet())}
+                />
               ))}
-            </div>
-            {!(isBodyweight(cur.item.ex) && shown.weight === 0) && (
-              <div className="log-step">
-                <button aria-label={shown.weight < 0 ? 'More help' : 'Less weight'} onClick={() => change('weight', -1)}>
-                  <MinusIcon />
-                </button>
-                <label className="log-val">
-                  <NumField label={shown.weight < 0 ? 'Kilos of help' : 'Weight in kilos'} value={shown.weight} decimal onChange={(n) => setTo('weight', n)} />
-                  <small>{shown.weight < 0 ? 'kg help' : 'kg'}</small>
-                </label>
-                <button aria-label={shown.weight < 0 ? 'Less help' : 'More weight'} onClick={() => change('weight', 1)}>
-                  <PlusIcon />
-                </button>
-              </div>
-            )}
-            <div className="log-step">
-              <button aria-label={timed ? '5 seconds less' : 'One rep less'} onClick={() => change('reps', -1)}>
-                <MinusIcon />
-              </button>
-              <label className="log-val">
-                <NumField label={timed ? 'Seconds' : 'Reps'} value={shown.reps} decimal={false} onChange={(n) => setTo('reps', n)} />
-                <small>{timed ? 'sec' : shown.reps === 1 ? 'rep' : 'reps'}</small>
-              </label>
-              <button aria-label={timed ? '5 seconds more' : 'One rep more'} onClick={() => change('reps', 1)}>
-                <PlusIcon />
-              </button>
-            </div>
-            <LogButton
-              n={cur.done.length + 1}
-              name={cur.item.ex}
-              set={shown}
-              rest={rest}
-              saving={saving}
-              onLog={() => {
-                setRest(null)
-                void logSet()
-              }}
-            />
+            </ul>
             <div className="log-links">
-              {rest && (
-                <button className="link-btn" onClick={() => setRest(null)}>
-                  Skip rest
+              {instead && (
+                <button className="link-btn" onClick={swap}>
+                  Machine taken
                 </button>
               )}
-              <button className="link-btn" onClick={() => setTo('weight', -shown.weight || -20)}>
+              <button className="link-btn" onClick={() => setMore((m) => ({ ...m, [`${today}|${cur.item.ex}`]: (m[`${today}|${cur.item.ex}`] ?? 0) + 1 }))}>
+                Add a set
+              </button>
+              <button className="link-btn" onClick={() => setEdit({ ...shown, weight: -shown.weight || -20 })}>
                 {shown.weight < 0 ? 'Normal kg' : 'Assisted'}
               </button>
-              <button className="link-btn" onClick={() => openManual(cur.row?.exercise ?? cur.item.ex, today)}>
-                Type by hand
-              </button>
               <button className="link-btn" onClick={seePlan}>
-                See plan
+                How to
               </button>
             </div>
           </section>
         )}
         {rows && allDone && (
-          <section className="glass card" aria-label="All exercises done">
-            <p className="eyebrow">{count(setsToday, 'set')}</p>
-            <h2 className="card-title">All {states.length} exercises done</h2>
+          <section className="card" aria-label="All exercises done">
+            <div>
+              <h1 className="lift-title" ref={title} tabIndex={-1}>
+                All {states.length} exercises done
+              </h1>
+              <p className="lift-line">{count(setsToday, 'set')}</p>
+            </div>
             <button className="btn btn-tall" onClick={leave}>
               <CheckIcon />
               Finish workout
@@ -965,11 +1114,6 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
         )}
         {rows && (
           <div className="lift-links">
-            {lastToday && (
-              <button className="link-btn" onClick={undoLast}>
-                Undo last set ({lastToday.row.exercise} {setLabel(lastToday.set, lastToday.row.exercise)})
-              </button>
-            )}
             {addPanel}
             <button className="link-btn" aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
               <SwapIcon /> Change workout
@@ -977,6 +1121,26 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
             {splitChips}
           </div>
         )}
+        {rows && cur && (
+          <div className="dock">
+            <button className="btn btn-tall" onClick={nextExercise}>
+              {next.length ? 'Next exercise' : 'Finish workout'}
+            </button>
+          </div>
+        )}
+        {overlays}
+        {kgFor && cur && (
+          <KgSheet
+            set={kgFor.set}
+            onClose={() => setKgFor(null)}
+            onDone={(set) => {
+              if (kgFor.k < cur.done.length) void fixSet(kgFor.k, set)
+              else setEdit(set)
+              setKgFor(null)
+            }}
+          />
+        )}
+        {rest && !newBest && cur?.next && <RestScreen key={rest.endAt} rest={rest} next={`Next: ${cur.item.ex}, ${setLabel(cur.next, cur.item.ex)}`} onEnd={() => setRest(null)} />}
       </>
     )
   }
@@ -986,9 +1150,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
       {header}
       {loading}
       {rows && finished && clock && (
-        <section className="glass card" aria-label="Workout done">
-          <p className="eyebrow">{fullDate(today)}</p>
-          <h2 className="card-title">{split} done</h2>
+        <section className="card lights" aria-label="Workout done">
           <BodyMap main={worked.main} helper={worked.helper} />
           <p className="detail center">
             {count(setsToday + extras.reduce((t, x) => t + x.sets.length, 0), 'set')}, {minutes(clockActive(clock, tick))} active
@@ -1002,75 +1164,92 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
         </section>
       )}
       {rows && !finished && (
-        <section className="glass card" aria-label="Today's workout">
-          <p className="eyebrow">{fullDate(today)}</p>
-          <div className="card-line">
-            <h2 className="card-title">{split}</h2>
-            <button className="link-btn" aria-label="Change workout" aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
-              Change
-            </button>
-          </div>
+        <section aria-label="Today's workout">
           {splitChips}
-          <BodyMap main={planned.main} helper={planned.helper} />
-          <p className="detail center">{count(plan.length, 'exercise')}</p>
-          <p className="small muted">{LIFTS[split].note}</p>
-          <button className="btn btn-tall" onClick={() => setStarted(true)}>
-            <PlayIcon />
-            {setsToday > 0 ? 'Continue workout' : 'Start workout'}
-          </button>
+          {cards}
+          <p className="muted">
+            {count(plan.length, 'exercise')}, about {Math.max(5, Math.round(liftSeconds / 300) * 5)} minutes. Tap one to start there.
+          </p>
         </section>
       )}
       {waitingNote}
       {manualPanel}
       {rows && (
         <section aria-label="Exercises">
-          <h2 className="list-title">Exercises</h2>
           <ul className="list">
             {finished
               ? doneRows(doneItems(true))
-              : states.map((s) => (
-                  <li key={s.item.ex} className="list-row">
-                    <span className="list-main">
-                      <b>{s.item.ex}</b>
-                      {(s.done.length > 0 || s.last.length > 0) && <small>{s.done.length ? `Today ${setsLabel(s.done, s.item.ex)}` : `Last time ${setsLabel(s.last, s.item.ex)}`}</small>}
-                    </span>
-                    <span className="list-end">
-                      <small>{setsText(s.item.sets)}</small>
-                    </span>
+              : states.map((s, i) => (
+                  <li key={s.item.ex}>
+                    <button
+                      className="list-row"
+                      onClick={() => {
+                        setSelected(i)
+                        setStarted(true)
+                      }}
+                    >
+                      <span className="list-main">
+                        <b>{s.item.ex}</b>
+                        {(s.done.length > 0 || s.last.length > 0) && <small>{s.done.length ? `Today ${setsLabel(s.done, s.item.ex)}` : `Last time ${setsLabel(s.last, s.item.ex)}`}</small>}
+                      </span>
+                      <span className="list-end">
+                        <small>{setsText(s.item.sets)}</small>
+                      </span>
+                    </button>
                   </li>
                 ))}
             {!finished && doneRows(extraRows)}
           </ul>
+          <div className="add-links">
           {!finished && addPanel}
+          {written === null ? (
+            <button className="link-btn" onClick={() => setWritten('')}>
+              Write a workout
+            </button>
+          ) : (
+            <section className="card" aria-label="Write a workout">
+              <label className="field">
+                One exercise a line
+                <textarea rows={4} autoFocus placeholder={'Bench press 3x10 60kg\nPlank 2x40'} value={written} onChange={(e) => setWritten(e.target.value)} />
+              </label>
+              <div className="card-foot">
+                <button className="link-btn" onClick={() => setWritten(null)}>
+                  Cancel
+                </button>
+                <button className="btn" disabled={!written.trim()} onClick={() => void saveWritten()}>
+                  Save
+                </button>
+              </div>
+            </section>
+          )}
+          </div>
         </section>
       )}
       {kain && (
-        <details className="settings">
-          <summary className="list-row">
-            <b className="list-main">Walk, run or bike</b>
-            {moved > 0 && (
-              <span className="list-end">
-                <small>{moved} min today</small>
-              </span>
-            )}
-            <ChevronRightIcon />
-          </summary>
-          <div className="settings-body">
-            <Move
-              activity={kain.activity ?? []}
-              steps={kain.steps ?? {}}
-              today={today}
-              onToast={onToast}
-              onChange={(activity) => {
-                const next = { ...kain, activity }
-                setKain(next)
-                api.writeKain(next)
-              }}
-            />
-          </div>
-        </details>
+        <section aria-label="Walk, run or bike">
+          <h2 className="list-title">Walk, run or bike</h2>
+          <Move
+            activity={kain.activity ?? []}
+            steps={kain.steps ?? {}}
+            today={today}
+            onToast={onToast}
+            onChange={(activity) => {
+              const next = { ...kain, activity }
+              setKain(next)
+              api.writeKain(next)
+            }}
+          />
+        </section>
       )}
       {footer}
+      {rows && !finished && (
+        <div className="dock">
+          <button className="btn btn-tall" onClick={() => setStarted(true)}>
+            <PlayIcon />
+            {setsToday > 0 ? 'Continue workout' : 'Start workout'}
+          </button>
+        </div>
+      )}
     </>
   )
 }

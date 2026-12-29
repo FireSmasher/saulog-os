@@ -2,10 +2,13 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles/tokens.css'
 import './styles/base.css'
+import './styles/moves.css'
 import App from './App'
+import { startGestures } from './lib/gestures'
 import { startTheme } from './lib/theme'
 
 startTheme()
+startGestures()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

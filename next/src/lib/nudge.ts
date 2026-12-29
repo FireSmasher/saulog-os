@@ -241,7 +241,7 @@ export type NudgeState = {
   stepGoal?: number
   kcalLeft?: number | null
   friendEvents?: FriendEvent[]
-  evening?: boolean // the five evening alerts (evening.ts) are on: they replace the streak saver
+  friendsOnly?: boolean // alerts.ts makes his own alerts: only news about friends here
 }
 
 export type Candidate = {
@@ -257,6 +257,30 @@ const fmtNum = (n: number) => Math.round(n).toLocaleString('en-GB')
 export const firstName = (name: string) => (name.trim().split(/\s+/)[0] ?? '').slice(0, 12)
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
+// Friends: big moments only, one push per friend per day.
+function friendNews(state: NudgeState, nowMs: number, sentToday: SentPush[]): Candidate[] {
+  const out: Candidate[] = []
+  const friendToday = sentToday.filter((s) => s.goal === 'friend')
+  const blockedAll = friendToday.some((s) => !s.friend_id)
+  const done = new Set(friendToday.map((s) => s.friend_id))
+  const events = [...(state.friendEvents ?? [])].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  for (const e of events) {
+    const at = Date.parse(e.at)
+    if (blockedAll || done.has(e.friend_id) || at > nowMs || nowMs - at > FRIEND_FRESH_MIN * MIN_MS) continue
+    const vars: Record<string, string> = { friend: firstName(e.friend) }
+    if (e.kind === 'workout_done') {
+      if (!e.session) continue
+      vars.session = e.session
+    } else if (e.kind === 'streak_milestone') {
+      if (!e.streak || !(MILESTONES.includes(e.streak) || e.streak % 100 === 0)) continue
+      vars.friendStreak = String(e.streak)
+    }
+    done.add(e.friend_id)
+    out.push({ goal: 'friend', vars, phase: 'normal', event: e.kind, friendId: e.friend_id })
+  }
+  return out
+}
+
 // Which nudges may go out now, best first. The sender sends the first one (if any).
 export function candidates(state: NudgeState, now: Date): Candidate[] {
   const tz = state.tz ?? DEFAULT_TZ
@@ -271,11 +295,13 @@ export function candidates(state: NudgeState, now: Date): Candidate[] {
 
   const logs = state.logs.filter((l) => instantOf(l.date, l.time, tz) <= nowMs)
   const lastLog = Math.max(-Infinity, ...logs.map((l) => instantOf(l.date, l.time, tz)))
-  const unacted = sends.filter((s) => s.at > lastLog && s.goal !== 'friend' && !s.template_id.startsWith('evening.'))
+  const unacted = sends.filter((s) => s.at > lastLog && s.goal !== 'friend')
   const firstUnactedDate = unacted.length ? zoned(unacted[0].at, tz).date : today
   const day = daysBetween(firstUnactedDate, today) + 1 // day 1 = the first ignored push
   const sentToday = sends.filter((s) => zoned(s.at, tz).date === today)
   const habits = habitTimes(logs, today)
+
+  if (state.friendsOnly) return friendNews(state, nowMs, sentToday)
 
   // Day 8 on: one pause message, silence, one last check-in, silence.
   if (day >= BACKOFF.pauseDay) {
@@ -288,7 +314,7 @@ export function candidates(state: NudgeState, now: Date): Candidate[] {
   }
 
   const daily = day > 1
-  if (daily && sentToday.some((s) => !s.template_id.startsWith('evening.'))) return [] // days 2 to 7: one reminder a day
+  if (daily && sentToday.length) return [] // days 2 to 7: one reminder a day
   const phase = daily ? 'daily' : 'normal'
 
   const loggedToday = new Set(logs.filter((l) => l.date === today).map((l) => l.goal))
@@ -300,7 +326,7 @@ export function candidates(state: NudgeState, now: Date): Candidate[] {
   // local midnight (Edwin 11 Nov: a 1-day streak has too little to lose).
   const midnight = instantOf(addDays(today, 1), '00:00', tz)
   const left = midnight - nowMs
-  if (!state.evening && !anyToday && state.streak >= STREAK_SAVER_MIN_STREAK && left <= STREAK_SAVER_FIRST_H * 3_600_000) {
+  if (!anyToday && state.streak >= STREAK_SAVER_MIN_STREAK && left <= STREAK_SAVER_FIRST_H * 3_600_000) {
     const n = sentToday.filter((s) => s.goal === 'streak_saver').length
     if (n === 0 || (n === 1 && left <= STREAK_SAVER_SECOND_H * 3_600_000)) {
       const hoursLeft = String(Math.min(STREAK_SAVER_FIRST_H, Math.max(1, Math.ceil(left / 3_600_000))))
@@ -338,27 +364,8 @@ export function candidates(state: NudgeState, now: Date): Candidate[] {
     out.push({ goal: 'walk', vars, phase })
   }
 
-  // Friends: big moments only, one push per friend per day, never while he is backing off.
-  if (!daily) {
-    const friendToday = sentToday.filter((s) => s.goal === 'friend')
-    const blockedAll = friendToday.some((s) => !s.friend_id)
-    const done = new Set(friendToday.map((s) => s.friend_id))
-    const events = [...(state.friendEvents ?? [])].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-    for (const e of events) {
-      const at = Date.parse(e.at)
-      if (blockedAll || done.has(e.friend_id) || at > nowMs || nowMs - at > FRIEND_FRESH_MIN * MIN_MS) continue
-      const vars: Record<string, string> = { friend: firstName(e.friend) }
-      if (e.kind === 'workout_done') {
-        if (!e.session) continue
-        vars.session = e.session
-      } else if (e.kind === 'streak_milestone') {
-        if (!e.streak || !(MILESTONES.includes(e.streak) || e.streak % 100 === 0)) continue
-        vars.friendStreak = String(e.streak)
-      }
-      done.add(e.friend_id)
-      out.push({ goal: 'friend', vars, phase, event: e.kind, friendId: e.friend_id })
-    }
-  }
+  // Never while he is backing off.
+  if (!daily) out.push(...friendNews(state, nowMs, sentToday))
 
   // Once a day per goal (streak_saver handled above), and never the same kind twice in a
   // row before he logs something.

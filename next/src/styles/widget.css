@@ -13,7 +13,7 @@
   padding: 12px 14px;
   border-radius: 12px;
   border: 1px solid var(--input-line);
-  background: var(--surface);
+  background: none;
   font: 500 13px/1.4 ui-monospace, Menlo, monospace;
   word-break: break-all;
   user-select: all;
@@ -38,5 +38,5 @@
 }
 
 .widget-steps a {
-  color: var(--accent);
+  color: var(--ink);
 }

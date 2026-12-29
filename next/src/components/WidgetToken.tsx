@@ -36,9 +36,9 @@ export function WidgetToken() {
   }
 
   return (
-    <section className="glass card widget-card" aria-label="Home screen widget">
-      <h2 className="card-title">Home screen widget</h2>
-      <p className="small muted">Your streak on the home or lock screen, through the free Scriptable app.</p>
+    <section className="card widget-card" aria-label="Home screen widget">
+      <h2 className="card-title">Widgets</h2>
+      <p className="small muted">Your streak, meals and gym on the home or lock screen, through the free Scriptable app.</p>
       {token ? (
         <div className="widget-code">
           <code className="widget-token" aria-label="Widget code">{token}</code>
@@ -69,7 +69,9 @@ export function WidgetToken() {
           .
         </li>
         <li>Paste the code in line 1 and the address in line 2 (between the quotes).</li>
-        <li>Add a Scriptable widget to your home or lock screen and pick this script.</li>
+        <li>Add a wide Scriptable widget, press and hold it, tap Edit Widget and pick this script.</li>
+        <li>For the line over the clock, add Scriptable there and pick the same script.</li>
+        <li>Parameter picks what it shows: all, streak, meals, gym, week, past meals, past gym or past streak.</li>
       </ol>
       <p className="small muted">Making a new code switches off the old one.</p>
     </section>

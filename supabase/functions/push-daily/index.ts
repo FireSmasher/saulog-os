@@ -61,7 +61,7 @@ Deno.serve(async (req) => {
     try {
       await webpush.sendNotification(
         { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-        JSON.stringify({ title: 'Kain', body: 'Nothing logged yet today. One photo keeps your streak going.', url: './' }),
+        JSON.stringify({ title: 'Food', body: 'Nothing logged yet today. One photo keeps your streak going.', url: './' }),
         { TTL: 3 * 3600, urgency: 'normal' },
       )
       report.push(`${s.id}: sent`)

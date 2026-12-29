@@ -1,3 +1,4 @@
+// Not used since 30 Dec 2026: alerts.ts took over.
 // The five evening alerts (Edwin, 25 Dec 2026: "5, from 18:30 to 23:30", "One streak, both needed").
 // A day counts when he moved AND posted a reel. While one is missing, an alert goes out at each
 // time below, each more urgent; it stops when both are there. The hub on his Mac writes the day

@@ -1,7 +1,8 @@
 // Supabase Edge Function: widget (Saulog OS / Apoy). Feeds the Scriptable streak widget.
 // GET ?t=<token>. The token is hashed (sha256 hex) and looked up in widget_tokens with the
-// service role. Only that person's dates are read. The reply holds numbers only: no names,
-// no rows. A wrong or missing token gets an empty 404.
+// service role. Only that person's rows are read. The reply holds his numbers of today and this
+// week and a link to his last meal photo that dies after an hour. A wrong or missing token gets
+// an empty 404.
 //
 // Deploy with JWT verification OFF: dashboard > Edge Functions > Deploy a new function >
 // Via Editor, name "widget", paste this file and supabase/functions/_shared/rewards.ts
@@ -9,24 +10,23 @@
 // Then on its Details page turn "Enforce JWT verification" OFF. The widget has no login,
 // the token is the proof. SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by
 // Supabase itself and are never written in this file.
-// Keep supabase/functions/_shared/rewards.ts in sync with next/src/lib/rewards.ts.
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0'
-import { addDays, streakOf } from '../_shared/rewards.ts'
+import { addDays, hasPlan, widgetData } from '../_shared/rewards.ts'
 
 const DEFAULT_TZ = 'Europe/Berlin'
 const HEADERS = { 'content-type': 'application/json', 'cache-control': 'no-store' }
 
-function localNow(tz: string): { date: string; hour: number; minute: number } {
+function localNow(tz: string): { date: string } {
   let parts: Intl.DateTimeFormatPart[]
   try {
     parts = new Intl.DateTimeFormat('en-GB', {
-      timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+      timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
     }).formatToParts(new Date())
   } catch {
     return localNow(DEFAULT_TZ)
   }
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '00'
-  return { date: `${get('year')}-${get('month')}-${get('day')}`, hour: Number(get('hour')) % 24, minute: Number(get('minute')) }
+  return { date: `${get('year')}-${get('month')}-${get('day')}` }
 }
 
 async function sha256Hex(text: string): Promise<string> {
@@ -74,36 +74,35 @@ Deno.serve(async (req) => {
     return out
   }
 
-  const [food, workouts, activity, rest] = await Promise.all([
+  const since = addDays(now.date, -35)
+  const own = (table: string, columns: string) => db.from(table).select(columns).eq('user_id', userId)
+  const [food, workouts, activity, rest, foodRows, workoutRows, targets, photo] = await Promise.all([
     dates('food_logs'), dates('workout_logs'), dates('activity_logs'), dates('day_marks', 'rest'),
+    own('food_logs', 'date,time,kcal,protein').gte('date', addDays(now.date, -7)),
+    own('workout_logs', 'id,date,time,split,exercise,sets').gte('date', since).order('date', { ascending: false }),
+    own('targets', 'kcal,protein').maybeSingle(),
+    own('food_photos', 'path').neq('log_ids', '{}').eq('date', now.date).order('time', { ascending: false }).limit(1).maybeSingle(),
   ])
-  const r = streakOf({
-    loggedDays: food,
-    workoutDays: new Set([...workouts, ...activity]),
-    restDays: rest,
-    today: now.date,
-  })
+  const path = (photo.data as { path?: string } | null)?.path
+  const link = path ? await db.storage.from('meal-photos').createSignedUrl(path, 3600) : null
+  const target = targets.data as { kcal?: number; protein?: number } | null
+  // deno-lint-ignore no-explicit-any
+  const rows = (r: { data: unknown }) => ((r.data ?? []) as any[]).map((x) => ({ ...x, time: String(x.time ?? '').slice(0, 5) }))
 
-  // The one streak of his dashboard wins when his Mac wrote a line (withOneStreak in the app does the same).
-  const { data: line } = await db
-    .from('streak_days')
-    .select('date,moved,reel,days')
-    .eq('user_id', userId)
-    .gte('date', addDays(now.date, -1))
-    .lte('date', now.date)
-    .order('date', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-  const streak = line ? (line.days as number) : r.streak
-  const doneToday = line ? line.date === now.date && line.moved === true && line.reel === true : r.todayCounts
-
-  const hoursLeft = Math.max(0, Math.round(((24 * 60 - (now.hour * 60 + now.minute)) / 60) * 10) / 10)
   const body = {
-    streak,
-    doneToday,
-    freezes: r.freezes,
-    atRisk: !doneToday && streak > 0 && now.hour >= 18,
-    hoursLeft,
+    ...widgetData({
+      plan: hasPlan(userId),
+      today: now.date,
+      food,
+      workouts,
+      activity,
+      rest,
+      foodRows: rows(foodRows).map((r) => ({ ...r, kcal: Number(r.kcal) || 0, protein: Number(r.protein) || 0 })),
+      workoutRows: rows(workoutRows).map((r) => ({ ...r, sets: r.sets ?? [] })),
+      kcalTarget: Number(target?.kcal) || 0,
+      proteinTarget: Number(target?.protein) || 0,
+    }),
+    photo: link?.data?.signedUrl ?? null,
     updatedAt: new Date().toISOString(),
   }
   return new Response(JSON.stringify(body), { status: 200, headers: HEADERS })

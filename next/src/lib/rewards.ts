@@ -3,10 +3,12 @@
 // numbers can never drift from what he actually logged.
 //
 // Rules (flow-nudge study, Edwin's picks 31 Oct 2026):
-// - Logging counts: a day with any food row is a streak day. A marked rest or sick day
-//   counts too. A workout day counts (Buhat).
-// - Freezes: one earned at every 7 streak days, at most 2 held. A missed day with a freeze
+// - One meal or one workout keeps a day (Edwin, 30 Dec 2026). A marked rest or sick day, a
+//   walk, run or ride, and a rest day of his gym plan count too.
+// - Freezes come only out of the box on a big day (MILESTONES). A missed day with a freeze
 //   held uses it by itself and the streak carries on. No freeze: the streak starts again.
+// - Win back: a workout the day after a miss brings the old streak back.
+// - Gold flame: 7 days in a row that counted without a freeze.
 // - Today not logged yet never breaks anything until it is over.
 // - XP per day: each meal logged is 10 XP plus 1 per food (up to 5); protein target hit
 //   +10; workout day +15; move day (Move card) max(minutes / 2, steps / 500), floored,
@@ -14,6 +16,7 @@
 //   100, +2000 at 365.
 // - Level L costs 125 x L XP to finish (L1 125, L2 250, L3 375, L4 500, ...).
 // - Never red, never loss copy: a broken streak just starts again.
+import { plannedRest } from './buhat.ts'
 import { addDays, slotOf, type FoodLog, type SlotId } from './day.ts'
 
 export type DaySummary = { date: string; slots: Partial<Record<SlotId, number>>; protein: number }
@@ -50,7 +53,8 @@ export function moveXp(m: MoveDay | undefined): number {
   return Math.min(MOVE_XP_CAP, Math.max(0, Math.floor(Math.max(m.minutes / 2, m.steps / 500))))
 }
 
-export const MILESTONES = [7, 30, 100, 365]
+export const MILESTONES = [7, 14, 30, 50, 100, 200, 365, 500]
+export const nextBigDay = (streak: number) => MILESTONES.find((m) => m > streak) ?? (Math.floor(streak / 500) + 1) * 500
 
 export function milestoneXp(streakDay: number): number {
   let xp = 0
@@ -78,13 +82,16 @@ export type Rewards = {
   best: number
   freezes: number // held now
   frozen: Set<string> // days a freeze covered
+  rested: Set<string> // rest days of the plan that kept the streak
   xp: number
   level: Level
   todayCounts: boolean
-  one?: boolean // streak is the one streak of his dashboard (moved and a reel), see withOneStreak
+  gold: boolean // the last 7 days all counted without a freeze
+  winBack: number | null // yesterday broke a streak this long: a workout today brings it back
 }
 
 type Input = {
+  plan?: boolean // hasPlan(account): the rest days of the gym plan count
   extraXp?: number // +25 per best set in Buhat
   days: DaySummary[]
   workoutDays?: Set<string>
@@ -95,42 +102,64 @@ type Input = {
   proteinTarget: number
 }
 
-export function rewards({ days, workoutDays = new Set(), restDays = new Set(), activity = new Map(), steps = new Map(), today, proteinTarget, extraXp = 0 }: Input): Rewards {
-  const byDate = new Map(days.map((d) => [d.date, d]))
-  const counted = (date: string) => byDate.has(date) || workoutDays.has(date) || restDays.has(date) || activity.has(date)
-  const allDates = [...byDate.keys(), ...workoutDays, ...restDays, ...activity.keys()].filter((d) => d <= today).sort()
-  const empty: Rewards = { streak: 0, best: 0, freezes: 0, frozen: new Set(), xp: 0, level: levelFor(0), todayCounts: false }
-  if (!allDates.length) return empty
+type StreakInput = { plan: boolean; counted: (date: string) => boolean; worked: (date: string) => boolean; first: string; today: string }
+type Streak = Pick<Rewards, 'streak' | 'best' | 'freezes' | 'frozen' | 'rested' | 'todayCounts' | 'gold' | 'winBack'>
 
+// Walks every day from the first one. The app, the alerts and the widget all use this.
+function walk({ plan, counted, worked, first, today }: StreakInput, onDay?: (date: string, streak: number) => void): Streak {
   let streak = 0
   let best = 0
   let freezes = 0
-  let xp = 0
+  let clean = 0
+  let lost: { day: string; streak: number } | null = null
+  let todayCounts = false
   const frozen = new Set<string>()
-  for (let day = allDates[0]; day <= today; day = addDays(day, 1)) {
-    const isToday = day === today
-    if (counted(day)) {
-      streak++
+  const rested = new Set<string>()
+  const yesterday = addDays(today, -1)
+  for (let day = first; day <= today; day = addDays(day, 1)) {
+    const back: number = lost && lost.day === addDays(day, -1) && worked(day) ? lost.streak : 0
+    if (counted(day) || (plan && streak > 0 && plannedRest(day))) {
+      streak = back ? back + 1 : streak + 1
+      if (back) lost = null
+      clean++
+      if (!counted(day)) rested.add(day)
       best = Math.max(best, streak)
-      xp += dayXp(byDate.get(day), proteinTarget, workoutDays.has(day)) + moveXp({ minutes: activity.get(day)?.minutes ?? 0, steps: Math.max(activity.get(day)?.steps ?? 0, steps.get(day) ?? 0) }) + milestoneXp(streak)
-      if (streak % 7 === 0) freezes = Math.min(2, freezes + 1)
-    } else if (isToday) {
+      if (MILESTONES.includes(streak)) freezes++
+      if (day === today) todayCounts = true
+      onDay?.(day, streak)
+    } else if (day === today) {
       // not over yet
     } else if (freezes > 0 && streak > 0) {
       freezes--
+      clean = 0
       frozen.add(day)
     } else {
+      if (streak > 0) lost = { day, streak }
       streak = 0
+      clean = 0
     }
   }
-  xp += extraXp
-  return { streak, best, freezes, frozen, xp, level: levelFor(xp), todayCounts: counted(today) }
+  return { streak, best, freezes, frozen, rested, todayCounts, gold: clean >= 7, winBack: lost?.day === yesterday ? lost.streak : null }
 }
 
-// One streak everywhere (Edwin, 25 Dec 2026: "Yes, same rule in both"). His Mac writes the number into
-// streak_days; no row (his crew, or the Mac is off) keeps the app's own streak.
-export function withOneStreak(r: Rewards, days: number | null | undefined): Rewards {
-  return typeof days === 'number' ? { ...r, streak: days, one: true } : r
+// The widget: dates only. A workout day here is a workout or any activity.
+export function streakOf({ plan = false, loggedDays, workoutDays, restDays, today }: { plan?: boolean; loggedDays: Set<string>; workoutDays: Set<string>; restDays: Set<string>; today: string }): Streak {
+  const first = [...loggedDays, ...workoutDays, ...restDays].filter((d) => d <= today).sort()[0] ?? today
+  return walk({ plan, counted: (d) => loggedDays.has(d) || workoutDays.has(d) || restDays.has(d), worked: (d) => workoutDays.has(d), first, today })
+}
+
+export function rewards({ plan = false, days, workoutDays = new Set(), restDays = new Set(), activity = new Map(), steps = new Map(), today, proteinTarget, extraXp = 0 }: Input): Rewards {
+  const byDate = new Map(days.map((d) => [d.date, d]))
+  const worked = (date: string) => workoutDays.has(date) || activity.has(date)
+  const counted = (date: string) => byDate.has(date) || restDays.has(date) || worked(date)
+  const first = [...byDate.keys(), ...workoutDays, ...restDays, ...activity.keys()].filter((d) => d <= today).sort()[0]
+  if (!first) return { streak: 0, best: 0, freezes: 0, frozen: new Set(), rested: new Set(), xp: 0, level: levelFor(0), todayCounts: false, gold: false, winBack: null }
+
+  let xp = extraXp
+  const s = walk({ plan, counted, worked, first, today }, (day, streak) => {
+    xp += dayXp(byDate.get(day), proteinTarget, workoutDays.has(day)) + moveXp({ minutes: activity.get(day)?.minutes ?? 0, steps: Math.max(activity.get(day)?.steps ?? 0, steps.get(day) ?? 0) }) + milestoneXp(streak)
+  })
+  return { ...s, xp, level: levelFor(xp) }
 }
 
 // What one save changed, for the just-logged sheet.
@@ -139,8 +168,9 @@ export type Gain = {
   levelUp: number | null // the new level, if he reached one
   dayNowSafe: boolean // this save made today count
   streak: number
-  milestone: number | null // 7, 30, 100 or 365 if this save reached it
+  milestone: number | null // the big day this save reached
   freezeEarned: boolean
+  gold: boolean
 }
 
 export function gain(before: Rewards, after: Rewards): Gain {
@@ -148,9 +178,10 @@ export function gain(before: Rewards, after: Rewards): Gain {
   return {
     xp: Math.max(0, after.xp - before.xp),
     levelUp: after.level.level > before.level.level ? after.level.level : null,
-    dayNowSafe: !after.one && !before.todayCounts && after.todayCounts, // food alone does not save a day of the one streak
+    dayNowSafe: !before.todayCounts && after.todayCounts,
     streak: after.streak,
     milestone,
-    freezeEarned: !after.one && after.freezes > before.freezes,
+    freezeEarned: after.freezes > before.freezes,
+    gold: after.gold,
   }
 }

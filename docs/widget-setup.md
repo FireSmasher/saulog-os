@@ -1,34 +1,43 @@
-# Streak widget setup
+# Widget setup
 
-The widget shows your streak on your iPhone home screen or lock screen. It uses a free app
-called Scriptable. You do not need a paid Apple account.
-
-What it shows: a flame, your streak in days, and whether you are done today. If you have not
-logged anything today, the flame gets weaker as the day goes on. After 18:00 it tells you how
-many hours are left. After 22:00 it says "Save it". With no streak it says "Start a streak".
+The widgets show your streak, meals and gym on the home screen and lock screen. They use a free
+app called Scriptable. You do not need a paid Apple account.
 
 ## Steps
 
 1. Install Scriptable from the App Store.
-2. In Saulog OS, scroll to the bottom of the Kain tab. In the "Home screen widget" card, tap
-   "Make widget code". The code is shown once. Tap "Copy code".
+2. In Saulog OS, tap the flame, scroll down to "Widgets" and tap "Make widget code". The code is
+   shown once. Tap "Copy code".
 3. Open Scriptable and tap + to make a new script.
-4. Paste the script. It is in this repo: `scriptable/streak-widget.js`. Open
-   https://raw.githubusercontent.com/FireSmasher/saulog-os/main/scriptable/streak-widget.js
+4. Open https://raw.githubusercontent.com/FireSmasher/saulog-os/main/scriptable/streak-widget.js
    in Safari, select all, copy, and paste it into the new script.
-5. Line 1 says `PASTE_YOUR_CODE_HERE`. Replace that text (keep the quotes) with your code.
-6. Line 2 says `PASTE_THE_WIDGET_ADDRESS_HERE`. Replace it with the address from the card
-   (tap "Copy address" in the card). Keep the quotes.
-7. Tap the play button once. You should see your streak.
-8. Go to your home screen, press and hold, tap +, pick Scriptable, add the small widget. Press
-   and hold the widget, tap Edit Widget, and choose your script. For the lock screen, add a
-   Scriptable widget in the lock screen editor the same way.
+5. Line 1: replace `PASTE_YOUR_CODE_HERE` with your code. Keep the quotes.
+6. Line 2: replace `PASTE_THE_WIDGET_ADDRESS_HERE` with the address ("Copy address"). Keep the quotes.
+7. Tap the play button once. You should see the wide widget.
+8. Home screen: press and hold, tap Edit, Add Widget, Scriptable, take the wide one. Press and hold
+   it, tap Edit Widget and choose your script.
+9. Lock screen: press and hold, tap Customize, tap the line over the clock, pick Scriptable, then
+   choose your script.
+
+## What a widget shows
+
+Write one of these in "Parameter" (Edit Widget). Empty means `all`.
+
+| Parameter | Shows |
+|---|---|
+| `all` | streak, meals and gym |
+| `streak`, `meals`, `gym` | only that one |
+| `streak meals`, `streak gym`, `meals gym` | two of them |
+| `week` | this week |
+| `past meals`, `past gym`, `past streak` | your history |
+
+All of them work small, wide and big. The face gets more upset through the day until today counts.
 
 ## Good to know
 
 - Making a new code switches off the old one. Do this if you lose the code or share it by mistake.
-- Keep the code private. Anyone with it can see your streak number, nothing else.
-- iPhone decides how often a widget refreshes. It asks for a new number about every 15
-  minutes, but it can take longer. Open the app and log something, then wait a little.
-- If you are offline, the widget shows the last number it got.
-- Tapping the widget opens the app.
+- Keep the code private. Anyone with it can see your streak, calories, workouts and the photo of
+  your last meal today.
+- iPhone decides how often a widget refreshes: about every 15 minutes, sometimes longer.
+- If you are offline, the widget shows the last numbers it got.
+- A widget cannot move by itself. That is an iPhone rule.

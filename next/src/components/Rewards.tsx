@@ -1,16 +1,16 @@
 import { useEffect } from 'react'
 import '../styles/rewards.css'
-import { fmt, type Totals, type WeekDot } from '../lib/day'
-import type { Gain, Rewards } from '../lib/rewards'
-import { CheckIcon, FlameIcon, SnowIcon } from './Icons'
+import { fmt, type Totals } from '../lib/day'
+import type { Gain } from '../lib/rewards'
+import { CheckIcon, FlameIcon } from './Icons'
 
 type Targets = { kcal: number; protein: number } | null
 
-export function Bar({ value, target, reward }: { value: number; target: number; reward?: boolean }) {
+export function Bar({ value, target }: { value: number; target: number }) {
   const pct = target > 0 ? Math.min(100, (value / target) * 100) : 0
   return (
     <div className="bar">
-      <div className={reward ? 'bar-fill reward' : 'bar-fill'} style={{ width: `${pct}%` }} />
+      <div className="bar-fill" style={{ width: `${pct}%` }} />
     </div>
   )
 }
@@ -43,7 +43,7 @@ export function JustLogged({ title, count, added, eaten, targets, gain, next, on
         </span>
         <h2 className="sheet-title">{title}</h2>
         <p className="sheet-sub">
-          {count} {count === 1 ? 'food' : 'foods'} · {fmt(added.kcal)} kcal · {fmt(added.protein)} g protein
+          {count} {count === 1 ? 'food' : 'foods'}, {fmt(added.kcal)} kcal, {fmt(added.protein)} g protein
         </p>
         <div className="sheet-pills">
           {gain.xp > 0 && <span className="pill pill-accent">+{gain.xp} XP</span>}
@@ -69,7 +69,7 @@ export function JustLogged({ title, count, added, eaten, targets, gain, next, on
                 {fmt(eaten.protein)} of {fmt(pT)} g
               </span>
             </div>
-            <Bar value={eaten.protein} target={pT} reward />
+            <Bar value={eaten.protein} target={pT} />
           </div>
         )}
         {next && (
@@ -83,128 +83,6 @@ export function JustLogged({ title, count, added, eaten, targets, gain, next, on
         </button>
         <button className="link-btn sheet-undo" onClick={onUndo}>
           Undo
-        </button>
-      </section>
-    </div>
-  )
-}
-
-// "7 days" (Figma 14:335). Shown once per milestone.
-export function Milestone({ days, rewards, freezeEarned, onDone }: { days: number; rewards: Rewards; freezeEarned: boolean; onDone: () => void }) {
-  useEffect(() => {
-    navigator.vibrate?.([20, 60, 20])
-  }, [])
-  const words: Record<number, string> = {
-    7: 'You logged every day this week.',
-    30: 'A whole month of logging.',
-    100: 'One hundred days. This is who you are now.',
-    365: 'A full year of logging.',
-  }
-  const bonus = days === 365 ? 2000 : days === 100 ? 500 : days === 30 ? 150 : 0
-  const lv = rewards.level
-  return (
-    <div className="milestone" role="dialog" aria-label={`${days} days`}>
-      <div className="milestone-body">
-        <span className="milestone-badge">
-          <FlameIcon />
-        </span>
-        <h1 className="milestone-title">{days} days</h1>
-        <p className="milestone-sub">{words[days] ?? 'Keep it going.'}</p>
-        <div className="glass milestone-card">
-          <div className="bar-row">
-            <strong className="reward-text">+{(days % 7 === 0 ? 50 : 0) + bonus} XP</strong>
-            <span className="muted small">
-              Level {lv.level} · {lv.into} of {lv.cost}
-            </span>
-          </div>
-          <Bar value={lv.into} target={lv.cost} />
-        </div>
-        {freezeEarned && (
-          <div className="glass milestone-card freeze-note">
-            <SnowIcon />
-            <span>You earned a streak freeze. It covers one missed day by itself.</span>
-          </div>
-        )}
-      </div>
-      <button className="btn milestone-btn" onClick={onDone}>
-        Keep going
-      </button>
-    </div>
-  )
-}
-
-function Dot({ dot }: { dot: WeekDot }) {
-  return (
-    <div className={`dot dot-${dot.state}${dot.isToday ? ' is-today' : ''}`}>
-      <span className="dot-mark">{dot.state === 'done' && <CheckIcon />}</span>
-      <span className="dot-letter">{dot.letter}</span>
-    </div>
-  )
-}
-
-// Tapping the flame: the streak in plain words, freezes, level, and the rest-day button.
-export function StreakSheet({
-  rewards,
-  week,
-  canRest,
-  onRest,
-  onClose,
-}: {
-  rewards: Rewards
-  week: WeekDot[]
-  canRest: boolean
-  onRest: () => void
-  onClose: () => void
-}) {
-  const lv = rewards.level
-  return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <section className="sheet" role="dialog" aria-label="Your streak" onClick={(e) => e.stopPropagation()}>
-        <span className="sheet-grip" />
-        <span className="milestone-badge small">
-          <FlameIcon />
-        </span>
-        <h2 className="sheet-title">
-          {rewards.streak} {rewards.streak === 1 ? 'day' : 'days'} in a row
-        </h2>
-        <p className="sheet-sub">
-          {rewards.one ? 'A day counts when you moved and posted a reel.' : `Best: ${rewards.best} days. Any day you log food or a workout counts.`}
-        </p>
-        <div className="dots" aria-hidden="true">
-          {week.map((d) => (
-            <Dot key={d.date} dot={d} />
-          ))}
-        </div>
-        {!rewards.one && (
-          <div className="freeze-row">
-            {[0, 1].map((i) => (
-              <span key={i} className={i < rewards.freezes ? 'freeze on' : 'freeze'}>
-                <SnowIcon />
-              </span>
-            ))}
-            <span className="small muted">
-              {rewards.freezes === 0
-                ? 'No freezes yet. You get one every 7 days in a row.'
-                : `${rewards.freezes} ${rewards.freezes === 1 ? 'freeze' : 'freezes'} ready. One covers a missed day by itself.`}
-            </span>
-          </div>
-        )}
-        <div className="sheet-bars">
-          <div className="bar-row">
-            <span>Level {lv.level}</span>
-            <span className="muted">
-              {lv.into} of {lv.cost} XP
-            </span>
-          </div>
-          <Bar value={lv.into} target={lv.cost} />
-        </div>
-        {canRest && (
-          <button className="btn btn-out sheet-btn" onClick={onRest}>
-            Rest or sick today? Keep the streak
-          </button>
-        )}
-        <button className="btn sheet-btn" onClick={onClose}>
-          Done
         </button>
       </section>
     </div>

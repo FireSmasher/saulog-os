@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EVENING_TIMES, eveningPush } from './evening.ts'
-import { candidates, instantOf, type NudgeState, type SentPush } from './nudge.ts'
+import { instantOf, type SentPush } from './nudge.ts'
 
 const TZ = 'Australia/Sydney'
 const DAY = '2026-12-26'
@@ -45,22 +45,4 @@ test('the texts fit a phone alert', () => {
         assert.ok(l.slice(6).split(': ')[0].length <= 40 && l.length <= 190, l)
         assert.ok(!l.includes('\u2014'), l)
       }
-})
-
-test('with the evening rule on the old streak saver is silent, and evening alerts never pause the others', () => {
-  const now = new Date(instantOf(DAY, '21:00', TZ))
-  const logs = [{ goal: 'dinner', date: '2026-12-25', time: '19:00' }] as NudgeState['logs']
-  const base: NudgeState = { tz: TZ, savage: false, logs, workouts: [], streak: 5, sends: [] }
-  assert.ok(candidates(base, now).some((c) => c.goal === 'streak_saver'))
-  assert.ok(!candidates({ ...base, evening: true }, now).some((c) => c.goal === 'streak_saver'))
-  const old = Array.from({ length: 10 }, (_, i) => ({
-    sent_at: new Date(now.getTime() - (i + 1) * 86_400_000).toISOString(), goal: 'streak_saver' as const, template_id: 'evening.3.both', friend_id: null,
-  }))
-  const noon = new Date(instantOf(DAY, '13:00', TZ))
-  const late = { ...base, evening: true, sends: [
-    { sent_at: new Date(now.getTime() - 26 * 3_600_000).toISOString(), goal: 'lunch' as const, template_id: 'lunch.1', friend_id: null }] }
-  const plus = { ...late, sends: [...late.sends, { ...old[0], sent_at: new Date(now.getTime() - 9_000_000).toISOString(), template_id: 'evening.1.both' }] }
-  assert.deepEqual(candidates(plus, now).map((c) => c.goal), candidates(late, now).map((c) => c.goal)) // "Both kinds"
-  const quiet = { ...base, logs: [{ ...logs[0], date: '2026-12-15' }] as NudgeState['logs'], evening: true }
-  assert.ok(candidates({ ...quiet, sends: old }, noon).some((c) => c.goal === 'lunch'))
 })

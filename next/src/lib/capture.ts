@@ -9,6 +9,7 @@ import {
   itemFromAi,
   toRow,
   type AiItem,
+  type DraftRow,
   type Food,
   type LibraryRow,
   type PlateItem,
@@ -133,12 +134,13 @@ async function saveThumb(photo: Photo, date: string, time: string, logIds: strin
 // ---------- Snap and forget ----------
 
 // Sends the photo off and returns. His Mac reads it and food-parse saves a draft, also when the
-// app is closed. Nothing counts until he says Yes. A food_photos row with no log_ids is open.
+// app is closed. A food_photos row with no log_ids is open: his own photos log on the next open of
+// the app, the ones his Mac found in his library wait for a Yes. The file name says which is which.
 export async function snapMeal(file: File, date: string, time: string): Promise<void> {
   const photo = await preparePhoto(file)
   URL.revokeObjectURL(photo.preview)
   const id = crypto.randomUUID()
-  const path = `${await myId()}/${date}/${time.replace(':', '')}-${id.slice(0, 8)}.jpg`
+  const path = `${await myId()}/${date}/${time.replace(':', '')}-app-${id.slice(0, 8)}.jpg`
   const up = await supabase.storage.from('meal-photos').upload(path, photo.thumb, { contentType: 'image/jpeg' })
   if (up.error) throw up.error
   const row = await supabase.from('food_photos').insert({ id, date, time, path })
@@ -150,8 +152,7 @@ export async function snapMeal(file: File, date: string, time: string): Promise<
   }
 }
 
-type DraftRow = ReturnType<typeof toRow>
-export type Snap = { id: string; date: string; time: string; since: number; path: string; photo: string; rows: DraftRow[] | null }
+export type Snap = { id: string; own: boolean; date: string; time: string; since: number; path: string; photo: string; rows: DraftRow[] | null }
 
 const draftPath = async (id: string) => `${await myId()}/drafts/${id}.json`
 
@@ -170,12 +171,38 @@ export async function openSnaps(): Promise<Snap[]> {
     (data ?? []).map(async (r) => {
       const [draft, thumb] = await Promise.all([box.download(await draftPath(String(r.id))), box.createSignedUrl(String(r.path), 3600)])
       return {
-        id: String(r.id), date: String(r.date), time: String(r.time).slice(0, 5), since: Date.parse(String(r.created_at)),
+        id: String(r.id), own: String(r.path).includes('-app-'), date: String(r.date), time: String(r.time).slice(0, 5), since: Date.parse(String(r.created_at)),
         path: String(r.path), photo: thumb.data?.signedUrl ?? '',
         rows: draft.data ? (JSON.parse(await draft.data.text()) as DraftRow[]) : null,
       }
     }),
   )
+}
+
+// The photos he said Yes to, newest first, each with the food rows it belongs to.
+export type KeptPhoto = { id: string; path: string; photo: string; logs: string[] }
+export async function mealPhotos(from: string, to: string): Promise<KeptPhoto[]> {
+  const { data, error } = await supabase
+    .from('food_photos')
+    .select('id, path, log_ids')
+    .eq('user_id', await myId())
+    .neq('log_ids', '{}')
+    .gte('date', from)
+    .lte('date', to)
+    .order('date', { ascending: false })
+    .order('time', { ascending: false })
+  if (error) throw error
+  if (!data?.length) return []
+  const links = await supabase.storage.from('meal-photos').createSignedUrls(data.map((r) => String(r.path)), 3600)
+  if (links.error) throw links.error
+  return data.flatMap((r, i) => (links.data[i]?.signedUrl ? [{ id: String(r.id), path: String(r.path), photo: links.data[i].signedUrl, logs: r.log_ids as string[] }] : []))
+}
+
+// Every food row of his between two dates, for the month page.
+export async function logsBetween(from: string, to: string): Promise<FoodLog[]> {
+  const { data, error } = await supabase.from('food_logs').select(COLUMNS).eq('user_id', await myId()).gte('date', from).lte('date', to).order('date').order('time')
+  if (error) throw error
+  return (data ?? []).map(toLog)
 }
 
 // Yes: the draft becomes his meal. The row ids are fixed, so a second tap is no double.

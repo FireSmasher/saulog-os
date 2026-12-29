@@ -63,6 +63,7 @@ self.addEventListener('push', (event) => {
   } catch {
     // plain text push: keep the default words
   }
+  if (typeof data.badge === 'number') event.waitUntil(Promise.resolve(self.navigator.setAppBadge?.(data.badge)).catch(() => {}))
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
@@ -122,6 +123,7 @@ self.addEventListener('notificationclick', (event) => {
     Promise.all([
       self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((wins) => {
         const open = wins.find((w) => w.url.startsWith(self.registration.scope))
+        if (open) open.postMessage({ type: 'saulog-open', url: target }) // food page, or the week
         return open ? open.focus() : self.clients.openWindow(target)
       }),
       reportOpened(d),

@@ -904,3 +904,9 @@ Edwin: "do it all for me". Deployed through the Supabase editor, JWT check on.
 - Limits: the Mac must be on, online and logged in. If not, the app says so after 50 s and he types it.
 - Test: `node --test scripts/food-parse.test.mjs`. Undo: deploy index.ts from commit d48b266 and `launchctl bootout gui/$(id -u)/com.edwinsaulog.food-worker`.
 - Still open: first real photo from his phone.
+
+## UPDATE 30 Dec 2026: the 168 answers are built, NOT live
+- State, part by part: `~/Documents/Projects/DesignLab/_scratch/2026-12-29-saulog-os-build/ROUND2-PROGRESS.md`. Pictures: `~/Documents/Projects/DesignLab/gallery/saulog-os-build-2026-12-30/`.
+- Nothing is committed. To go live, all on Edwin's word: commit and push; run `supabase/private-photos-2026-12-29.sql`; deploy `food-parse`, `push-daily`, `nudge`, `widget` (each from its `bundled.ts` where there is one); update the running food worker.
+- After publishing he must paste the new `scriptable/streak-widget.js` into Scriptable (docs/widget-setup.md).
+- Not built: calorie goal wheel, leftovers photo, friends streak.

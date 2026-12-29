@@ -29,11 +29,11 @@ import {
   type SendRecord,
   type SentPush,
 } from '../../../next/src/lib/nudge.ts'
-import { EVENING_ID, eveningPush, type StreakDay } from '../../../next/src/lib/evening.ts'
+import { dailyAlert, friendNewsOk, type Day } from '../../../next/src/lib/alerts.ts'
 import { POOL } from '../../../next/src/lib/nudge-messages.ts'
 import { MILESTONES, dayXp, moveXp, rewards, summarise } from '../../../next/src/lib/rewards.ts'
 import { addDays } from '../../../next/src/lib/day.ts'
-import type { WorkoutRow } from '../../../next/src/lib/buhat.ts'
+import { hasPlan, type WorkoutRow } from '../../../next/src/lib/buhat.ts'
 
 // Same subject the old push-daily used (the app's own public address).
 const SUBJECT = 'https://firesmasher.github.io/saulog-os/next/'
@@ -42,16 +42,15 @@ const SUBJECT = 'https://firesmasher.github.io/saulog-os/next/'
 const MAX_USERS = 50 // people per run
 const MAX_SUBS_PER_USER = 5 // phones per person
 const MAX_MATES = 20 // crew-mates read per person
-const MAX_PER_DAY = 8 // the engine has no hard daily cap (ruling); this only stops a bug
+const MAX_PER_DAY = 4 // two a day plus the last chance pair (alerts.ts); this only stops a bug
 const RACE_GAP_MIN = 55 // re-checked right before sending, in case two runs overlap
 const STREAK_LOOKBACK_DAYS = 400 // dates only, so long streaks and milestones are right
 const EVENTS_DAYS = 30
 const FINISHED_AFTER_MIN = 30 // a crew-mate's workout counts as finished 30 min after the last set
 const PAGE = 1000
 const MAX_ROWS = 10_000 // per table per person
-const PUSH_TTL_S = 2 * 3600
-const EVENING_TTL_S = 3600 // an evening alert that is an hour late says the wrong time
-const EVENING_ON_DAYS = 3 // the rule is on while the Mac wrote a day in the last 3 days
+const PUSH_TTL_S = 3600
+const LAST_TTL_S = 15 * 60 // "minutes left" that comes after midnight is wrong
 const MIN_MS = 60_000
 
 // ---------- Rows ----------
@@ -149,8 +148,9 @@ function moveMap(rows: ActRow[]): Map<string, { minutes: number; steps: number }
 }
 
 // Same streak the app shows: next/src/lib/rewards.ts on the same kinds of rows.
-function streakFor(p: Person, today: string, proteinTarget: number) {
+function streakFor(uid: string, p: Person, today: string, proteinTarget: number) {
   return rewards({
+    plan: hasPlan(uid),
     days: summarise(p.food),
     workoutDays: new Set(p.workouts.map((r) => r.date)),
     restDays: new Set(p.rest.keys()),
@@ -217,7 +217,7 @@ async function crewEvents(db: Db, uid: string, me: Person, myProtein: number, no
       }
 
       // Streak milestone reached today: news from the first log that made today count.
-      const st = streakFor(p, mateToday, protein)
+      const st = streakFor(mate, p, mateToday, protein)
       if (st.todayCounts && (MILESTONES.includes(st.streak) || st.streak % 100 === 0)) {
         const firsts = [
           ...p.food.filter((r) => r.date === mateToday).map((r) => r.created_at),
@@ -301,48 +301,35 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
 
   const kcalToday = me.food.filter((r) => r.date === today).reduce((n, r) => n + r.kcal, 0)
   const sends: SentPush[] = events.map((e) => ({ sent_at: e.sent_at, goal: e.goal, template_id: e.template_id, friend_id: e.friend_id }))
-  const state: NudgeState = {
+  const streak = streakFor(uid, me, today, protein)
+  const tomorrow = streak.streak + (streak.todayCounts ? 1 : 2)
+  const day: Day = {
     tz,
-    savage: st.savage_mode === true,
     logs,
     workouts,
-    streak: streakFor(me, today, protein).streak,
     sends,
-    restToday: me.rest.has(today),
-    steps: me.health.get(today) ?? null,
-    kcalLeft: kcalTarget ? kcalTarget - kcalToday : null,
-    friendEvents,
+    counts: streak.todayCounts,
+    streak: streak.streak,
+    frozeYesterday: streak.frozen.has(addDays(today, -1)),
+    bigDay: MILESTONES.includes(tomorrow) ? tomorrow : null,
   }
-  // The five evening alerts. Today's line may be missing when the Mac sleeps: a workout in the app still counts.
-  const days = await optional('streak_days', async () => {
-    const r = await db.from('streak_days').select('date,moved,reel,free,days').eq('user_id', uid).gte('date', addDays(today, -EVENING_ON_DAYS)).lte('date', today)
-    if (r.error) throw new Error(r.error.message)
-    return (r.data ?? []) as StreakDay[]
-  })
-  state.evening = days.length > 0
-  // One rule everywhere (Edwin, 25 Dec 2026: "Yes, same rule in both"): the messages name the same number as his dashboard.
-  if (days.length) state.streak = days.reduce((a, b) => (b.date > a.date ? b : a)).days
-  const row = days.find((d) => d.date === today)
-  const movedToday = [...me.workouts, ...me.activity].some((r) => r.date === today)
-  const evening = state.evening
-    ? eveningPush({ moved: row?.moved === true || movedToday, reel: row?.reel === true, free: row?.free ?? null }, sends, now, tz)
-    : null
+  const alert = dailyAlert(day, now)
+  const state: NudgeState = { tz, savage: st.savage_mode === true, logs, workouts, streak: streak.streak, sends, friendEvents, friendsOnly: true }
   const history: SendRecord[] = events.map((e) => ({ template_id: e.template_id, sent_at: e.sent_at, logged_after: e.logged_after, user_id: uid }))
-  const push = evening ? null : nextPush(state, now, POOL, history, rng, uid)
-  if (!push && !evening) return `${short(uid)}: nothing due`
+  const push = !alert && friendNewsOk(day, now) ? nextPush(state, now, POOL, history, rng, uid) : null
+  const send = alert ?? push
+  if (!send) return `${short(uid)}: nothing due`
 
   // Runaway guards.
   const sentToday = events.filter((e) => zoned(Date.parse(e.sent_at), tz).date === today).length
-  if (!evening && sentToday >= MAX_PER_DAY) return `${short(uid)}: daily guard (${sentToday})`
-  let lastQ = db.from('notification_events').select('sent_at').eq('user_id', uid)
-  if (evening) lastQ = lastQ.like('template_id', `${EVENING_ID}%`) // his five times hold, even right after a meal reminder
-  const last = await lastQ.order('sent_at', { ascending: false }).limit(1)
+  if (sentToday >= MAX_PER_DAY) return `${short(uid)}: daily guard (${sentToday})`
+  const last = await db.from('notification_events').select('sent_at').eq('user_id', uid).order('sent_at', { ascending: false }).limit(1)
   if (last.error) throw new Error(`race check: ${last.error.message}`)
   const lastAt = Date.parse(((last.data ?? []) as { sent_at: string }[])[0]?.sent_at ?? '')
   if (Number.isFinite(lastAt) && nowMs - lastAt < RACE_GAP_MIN * MIN_MS) return `${short(uid)}: sent by another run`
 
-  const goal: Goal = push ? push.candidate.goal : 'streak_saver'
-  const templateId = push ? push.template.id : evening!.id
+  const goal: Goal = push ? push.candidate.goal : alert!.goal
+  const templateId = push ? push.template.id : alert!.id
   const ins = await db
     .from('notification_events')
     .insert({
@@ -358,11 +345,12 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
   const eventId = (ins.data as { id: string }).id
 
   const payload = JSON.stringify({
-    title: (push ?? evening!).title,
-    body: (push ?? evening!).body,
-    url: './',
+    title: send.title,
+    body: send.body,
+    url: alert?.url ?? './',
+    badge: day.counts ? 0 : 1, // the 1 on the app picture while today does not count yet
     event_id: eventId,
-    tag: evening ? `apoy-${templateId}` : `apoy-${goal}`, // each evening alert its own: the same tag would replace the last one without a sound
+    tag: `apoy-${templateId}`, // its own tag: the same tag would replace the last one without a sound
     // Lets the service worker report the tap; both are public values.
     api: Deno.env.get('SUPABASE_URL') ?? null,
     key: Deno.env.get('SUPABASE_ANON_KEY') ?? null,
@@ -370,7 +358,7 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
   let delivered = 0
   for (const s of subs.slice(0, MAX_SUBS_PER_USER)) {
     try {
-      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, evening ? { TTL: EVENING_TTL_S, urgency: 'high' } : { TTL: PUSH_TTL_S, urgency: 'normal' })
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, goal === 'streak_saver' ? { TTL: templateId.startsWith('day.last') ? LAST_TTL_S : PUSH_TTL_S, urgency: 'high' } : { TTL: PUSH_TTL_S, urgency: 'normal' })
       delivered++
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode

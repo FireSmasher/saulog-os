@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import '../styles/capture.css'
-import { localDate, localTime, fmt, gramsLabel, habits, type FoodLog, type Usual } from '../lib/day'
+import { localDate, localTime, fmt, gramsLabel, habits, SLOTS, slotOf, type FoodLog, type Usual } from '../lib/day'
 import {
   findBarcode,
   foodsFromHistory,
@@ -15,7 +15,7 @@ import {
   type PlateItem,
 } from '../lib/plate'
 import { askAi, loadLibrary, lookupBarcodeLive, preparePhoto, saveMeal, type Photo, type Snap } from '../lib/capture'
-import { BarcodeIcon, CameraIcon, CloseIcon, MicIcon, MinusIcon, PlusIcon, SearchIcon } from './Icons'
+import { BarcodeIcon, CameraIcon, CloseIcon, MicIcon, SearchIcon, TypeIcon } from './Icons'
 
 export type CaptureMode = 'photo' | 'voice' | 'scan' | 'search' | 'plate'
 
@@ -23,6 +23,8 @@ type Props = {
   mode: CaptureMode
   initialFile?: File
   snap?: Snap // a photo meal he is correcting: keeps its own time
+  backdrop?: string // his newest meal photo, behind Take a photo
+  onSnap: (file: File) => void // a photo on its own: send it and close
   history: FoodLog[]
   usual: Usual[]
   onUsual: (u: Usual) => void
@@ -60,10 +62,10 @@ function Tags({ i }: { i: PlateItem }) {
   if (i.unmatched) tags.push('Pick a food')
   else {
     if (i.source === 'said' && !i.gramsGuess) tags.push('Said')
-    if (i.source === 'photo') tags.push('Guess from photo')
+    if (i.source === 'photo') tags.push('Estimated weight')
     if (i.source === 'barcode') tags.push('Barcode')
-    if (i.gramsGuess && i.source !== 'photo') tags.push('Check grams')
-    if (i.nutritionGuess) tags.push('AI estimate')
+    if (i.gramsGuess && i.source !== 'photo') tags.push('Estimated weight')
+    if (i.nutritionGuess) tags.push('Estimated calories')
   }
   return (
     <span className="tags">
@@ -76,49 +78,35 @@ function Tags({ i }: { i: PlateItem }) {
   )
 }
 
-function GramsStepper({ value, onChange }: { value: number; onChange: (g: number) => void }) {
-  const [editing, setEditing] = useState(false)
-  const [text, setText] = useState(String(value))
-  const step = value >= 200 ? 25 : value >= 50 ? 10 : 5
-  if (editing) {
+// Shows the grams; a tap makes it a number to type.
+function Grams({ value, onChange }: { value: number; onChange: (g: number) => void }) {
+  const [text, setText] = useState<string | null>(null)
+  if (text === null)
     return (
-      <input
-        className="grams-input"
-        inputMode="decimal"
-        autoFocus
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => {
-          const g = parseFloat(text.replace(',', '.'))
-          if (g > 0) onChange(Math.round(g))
-          setEditing(false)
-        }}
-        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-      />
-    )
-  }
-  return (
-    <span className="stepper">
-      <button aria-label="Less" onClick={() => onChange(Math.max(step, value - step))}>
-        <MinusIcon />
-      </button>
-      <button
-        className="stepper-value"
-        onClick={() => {
-          setText(String(value))
-          setEditing(true)
-        }}
-      >
+      <button className="grams" aria-label={`${gramsLabel(value)}. Change`} onClick={() => setText(String(value))}>
         {gramsLabel(value)}
       </button>
-      <button aria-label="More" onClick={() => onChange(value + step)}>
-        <PlusIcon />
-      </button>
-    </span>
+    )
+  return (
+    <input
+      className="grams"
+      inputMode="decimal"
+      aria-label="Grams"
+      autoFocus
+      onFocus={(e) => e.target.select()}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => {
+        const g = parseFloat(text.replace(',', '.'))
+        if (g > 0) onChange(Math.round(g))
+        setText(null)
+      }}
+      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+    />
   )
 }
 
-export function Capture({ mode, initialFile, snap, history, usual, onUsual, onClose, onLogged, saveRows = saveMeal }: Props) {
+export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, usual, onUsual, onClose, onLogged, saveRows = saveMeal }: Props) {
   const [library, setLibrary] = useState<Food[]>([])
   const mine = useMemo(() => foodsFromHistory(history), [history])
   const foods = useMemo(() => [...mine, ...library], [mine, library])
@@ -135,9 +123,9 @@ export function Capture({ mode, initialFile, snap, history, usual, onUsual, onCl
   const [scanning, setScanning] = useState(mode === 'scan')
   const [when, setWhen] = useState<When>('now')
   const [saving, setSaving] = useState(false)
+  const [typing, setTyping] = useState(mode === 'voice' && !SpeechCtor)
 
   const fileRef = useRef<HTMLInputElement>(null)
-  const textRef = useRef<HTMLTextAreaElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const recRef = useRef<Recognition | null>(null)
   const heardRef = useRef('')
@@ -163,7 +151,6 @@ export function Capture({ mode, initialFile, snap, history, usual, onUsual, onCl
       void draft(devSaid, null)
     }
     if (mode === 'search') searchRef.current?.focus()
-    if (mode === 'voice' && !SpeechCtor) textRef.current?.focus()
   }, [mode, initialFile]) // eslint-disable-line
 
   useEffect(() => {
@@ -218,7 +205,7 @@ export function Capture({ mode, initialFile, snap, history, usual, onUsual, onCl
 
   function startTalk() {
     if (!SpeechCtor) {
-      textRef.current?.focus()
+      setTyping(true)
       setStatus('Tap the mic on your keyboard and say the foods and grams.')
       return
     }
@@ -257,7 +244,7 @@ export function Capture({ mode, initialFile, snap, history, usual, onUsual, onCl
       setListening(true)
       setStatus('')
     } catch {
-      textRef.current?.focus()
+      setTyping(true)
     }
   }
 
@@ -319,27 +306,81 @@ export function Capture({ mode, initialFile, snap, history, usual, onUsual, onCl
     }
   }
 
+  const plate = items.length > 0 && (
+      <section className="plate" aria-label="Your plate">
+        {items.map((i) => {
+          const n = itemNumbers(i)
+          return (
+            <div key={i.key} className="plate-row">
+              <div className="plate-main">
+                <button
+                  className="plate-name"
+                  onClick={() => {
+                    setReplacing(i.key)
+                    setQuery(i.name)
+                    searchRef.current?.focus()
+                  }}
+                >
+                  {i.name}
+                </button>
+                <Tags i={i} />
+                <span className="food-sub">
+                  {i.unmatched ? 'Tap the name to pick it' : `${fmt(n.kcal)} kcal, ${fmt(n.protein)} g protein`}
+                </span>
+              </div>
+              <Grams value={i.grams} onChange={(g) => update(i.key, { grams: g, gramsGuess: false })} />
+              <button className="plate-x" aria-label={`Remove ${i.name}`} onClick={() => remove(i.key)}>
+                <CloseIcon />
+              </button>
+            </div>
+          )
+        })}
+      </section>
+    )
+
   return (
     <div className="capture" role="dialog" aria-label={snap ? 'What was it?' : 'Log a meal'}>
       <div className="capture-scroll">
+        {snap && (
+          <div className="hero">
+            {snap.photo ? <img src={snap.photo} alt="Your meal" className="hero-photo" /> : <div className="hero-photo" />}
+            <button className="round-close" aria-label="Close" onClick={onClose}>
+              <CloseIcon />
+            </button>
+          </div>
+        )}
         <header className="capture-head">
           <h1 className="header-title">{snap ? 'What was it?' : 'Log a meal'}</h1>
-          <button className="icon-btn" aria-label="Close" onClick={onClose}>
-            <CloseIcon />
-          </button>
-        </header>
-
-        {snap?.photo && <img src={snap.photo} alt="Your meal" className="snap-photo" />}
-
-        <div className={snap ? 'capture-ways two' : 'capture-ways'}>
-          {!snap && (
-            <button className="capture-way" onClick={() => fileRef.current?.click()}>
-              {photo ? <img src={photo.preview} alt="" className="capture-thumb" /> : <CameraIcon />}
-              <span>{photo ? 'New photo' : 'Photo'}</span>
+          {snap ? (
+            items.length > 0 && <b className="plate-total">{fmt(total.kcal)} kcal</b>
+          ) : (
+            <button className="icon-btn" aria-label="Close" onClick={onClose}>
+              <CloseIcon />
             </button>
           )}
+        </header>
+
+        {!snap &&
+          (photo || backdrop ? (
+            <div className="shot">
+              <img src={photo?.preview ?? backdrop} alt={photo ? 'Your meal' : ''} />
+              <button className="btn" onClick={() => fileRef.current?.click()}>
+                <CameraIcon />
+                {photo ? 'New photo' : 'Take a photo'}
+              </button>
+            </div>
+          ) : (
+            <button className="btn btn-tall" onClick={() => fileRef.current?.click()}>
+              <CameraIcon />
+              Take a photo
+            </button>
+          ))}
+
+        {snap && plate}
+
+        <div className="capture-ways">
           <button
-            className={listening ? 'capture-way capture-talk on' : 'capture-way capture-talk'}
+            className={listening ? 'btn btn-out capture-talk on' : 'btn btn-out capture-talk'}
             onPointerDown={(e) => {
               e.preventDefault()
               startTalk()
@@ -349,11 +390,15 @@ export function Capture({ mode, initialFile, snap, history, usual, onUsual, onCl
             onContextMenu={(e) => e.preventDefault()}
           >
             <MicIcon />
-            <span>{listening ? 'Listening' : 'Hold to talk'}</span>
+            <span aria-label={listening ? undefined : 'Hold to talk'}>{listening ? 'Listening' : 'Talk'}</span>
           </button>
-          <button className="capture-way" onClick={() => setScanning(true)}>
+          <button className="btn btn-out" onClick={() => setTyping(true)}>
+            <TypeIcon />
+            Type
+          </button>
+          <button className="btn btn-out" onClick={() => setScanning(true)}>
             <BarcodeIcon />
-            <span>Scan</span>
+            Scan
           </button>
         </div>
         <input
@@ -363,24 +408,26 @@ export function Capture({ mode, initialFile, snap, history, usual, onUsual, onCl
           capture="environment"
           hidden
           onChange={(e) => {
-            void onPhoto(e.target.files?.[0])
+            const file = e.target.files?.[0]
             e.target.value = ''
+            if (file && !items.length && !transcript) onSnap(file)
+            else void onPhoto(file)
           }}
         />
 
         {(listening || heard) && <p className="heard">{heard || 'Say the foods and the grams'}</p>}
 
-        <label className="said-box glass">
+        {(typing || transcript) && <label className="said-box">
           <span className="section-label">What you ate</span>
           <textarea
-            ref={textRef}
+            autoFocus={typing}
             rows={2}
             placeholder="200 g chicken breast, 250 g rice, 1 tbsp oil"
             value={transcript}
             onChange={(e) => setTranscript(e.target.value)}
             onBlur={() => transcript.trim() && void draft(transcript, photo)}
           />
-        </label>
+        </label>}
 
         {status && (
           <p className={busy ? 'capture-status busy' : 'capture-status'} role="status">
@@ -399,7 +446,7 @@ export function Capture({ mode, initialFile, snap, history, usual, onUsual, onCl
           />
         </div>
         {results.length > 0 && (
-          <ul className="results glass">
+          <ul className="results">
             {results.map((f, n) => (
               <li key={f.name + n}>
                 <button onClick={() => pick(f)}>
@@ -413,63 +460,31 @@ export function Capture({ mode, initialFile, snap, history, usual, onUsual, onCl
           </ul>
         )}
 
-        {items.length > 0 && (
-          <section className="plate glass" aria-label="Your plate">
-            {items.map((i) => {
-              const n = itemNumbers(i)
-              return (
-                <div key={i.key} className="plate-row">
-                  <div className="plate-main">
-                    <button
-                      className="plate-name"
-                      onClick={() => {
-                        setReplacing(i.key)
-                        setQuery(i.name)
-                        searchRef.current?.focus()
-                      }}
-                    >
-                      {i.name}
-                    </button>
-                    <Tags i={i} />
-                    <span className="food-sub">
-                      {i.unmatched ? 'Tap the name to pick it' : `${fmt(n.kcal)} kcal · ${fmt(n.protein)} g protein`}
-                    </span>
-                  </div>
-                  <div className="plate-side">
-                    <GramsStepper value={i.grams} onChange={(g) => update(i.key, { grams: g, gramsGuess: false })} />
-                    <button className="link-btn plate-remove" onClick={() => remove(i.key)}>
-                      Remove
-                    </button>
-                  </div>
-                </div>
-              )
-            })}
-          </section>
-        )}
+        {!snap && plate}
 
         {!snap && items.length === 0 && !busy && usual.length > 0 && (
           <section aria-label="Usual foods">
-            <h2 className="section-label">Your usual foods, one tap</h2>
-            <div className="usual-row">
+            <h2 className="card-title">Your usual foods</h2>
+            <ul className="list">
               {usual.map((u) => (
-                <button key={u.key} className="usual-chip" onClick={() => onUsual(u)} aria-label={`Log ${u.name}, ${gramsLabel(u.grams)}`}>
-                  {u.name}
-                  <span className="usual-grams">{gramsLabel(u.grams)}</span>
-                  <PlusIcon />
-                </button>
+                <li key={u.key} className="list-row">
+                  <span className="list-main">
+                    <b>{u.name.split(',')[0]}</b>
+                    <small>
+                      {gramsLabel(u.grams)}, {fmt(u.template.kcal)} kcal
+                    </small>
+                  </span>
+                  <button className="btn btn-out" onClick={() => onUsual(u)} aria-label={`Log ${u.name}, ${gramsLabel(u.grams)}`}>
+                    Log
+                  </button>
+                </li>
               ))}
-            </div>
+            </ul>
           </section>
-        )}
-
-        {!snap && items.length === 0 && !busy && (
-          <p className="small muted capture-hint">
-            Snap the plate, then hold the mic and say the grams. Scan packets. Everything lands on one plate.
-          </p>
         )}
       </div>
 
-      <footer className="capture-foot glass">
+      {(snap || items.length > 0) && <footer className="capture-foot">
         {!snap && (
           <div className="when" role="group" aria-label="When">
             {WHEN.map((w) => (
@@ -479,14 +494,14 @@ export function Capture({ mode, initialFile, snap, history, usual, onUsual, onCl
             ))}
           </div>
         )}
-        <button className="btn log-btn" disabled={!items.length || blocked || saving || busy} onClick={log}>
+        <button className="btn btn-tall" disabled={!items.length || blocked || saving || busy} onClick={log}>
           {saving
             ? 'Saving'
-            : items.length
-              ? `Log ${items.length} ${items.length === 1 ? 'food' : 'foods'} · ${fmt(total.kcal)} kcal`
-              : 'Log'}
+            : snap
+              ? `Log this ${SLOTS.find((x) => x.id === slotOf(snap.time))!.label.toLowerCase()}`
+              : `Log ${items.length} ${items.length === 1 ? 'food' : 'foods'}, ${fmt(total.kcal)} kcal`}
         </button>
-      </footer>
+      </footer>}
 
       {scanning && <Scanner onCode={onCode} onClose={() => setScanning(false)} />}
     </div>
@@ -498,6 +513,7 @@ export function Capture({ mode, initialFile, snap, history, usual, onUsual, onCl
 function Scanner({ onCode, onClose }: { onCode: (code: string) => void; onClose: () => void }) {
   const [typed, setTyped] = useState('')
   const [error, setError] = useState('')
+  const [found, setFound] = useState(false)
   const done = useRef(false)
   const onCodeRef = useRef(onCode)
   onCodeRef.current = onCode
@@ -521,8 +537,8 @@ function Scanner({ onCode, onClose }: { onCode: (code: string) => void; onClose:
           (text) => {
             if (done.current) return
             done.current = true
-            void s.stop().catch(() => {})
-            onCodeRef.current(text)
+            setFound(true)
+            setTimeout(() => !cancelled && onCodeRef.current(text), 380) // the frame closes first
           },
           () => {},
         )
@@ -544,7 +560,10 @@ function Scanner({ onCode, onClose }: { onCode: (code: string) => void; onClose:
           <CloseIcon />
         </button>
       </div>
-      <div id="scan-view" className="scan-view" />
+      <div className="scan-box">
+        <div id="scan-view" className="scan-view" />
+        {!error && <span className={found ? 'scan-frame is-found' : 'scan-frame'} />}
+      </div>
       {error && <p className="scanner-error">{error}</p>}
       <form
         className="scanner-type"

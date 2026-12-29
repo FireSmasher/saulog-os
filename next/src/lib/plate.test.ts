@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { itemFromRow, rowsFromSnap,
+import { itemFromRow, part, remembered, rowsFromSnap,
   barcodeVariants,
   findBarcode,
   foodsFromHistory,
@@ -103,4 +103,38 @@ test('a snapped meal: same ids on a repeat, bad numbers dropped, his own food on
   const back = itemFromRow(rows[0])
   assert.deepEqual([back.key, itemNumbers(back).kcal, itemNumbers({ ...back, grams: 100 }).kcal], [rows[0].id, 260, 130])
   assert.deepEqual(rowsFromSnap(id, '2026-12-29', '13:00', mine, null), [])
+})
+
+const ai = (name: string, grams: number, x?: number) => ({ name, grams, grams_said: false, kcal_100g: 100, protein_100g: 10, carb_100g: 10, fat_100g: 2, seen_in_photo: true, x, y: x })
+const draft = (n: number, ...foods: ReturnType<typeof ai>[]) => rowsFromSnap(`${n}0000000-aaaa-4aaa-8aaa-aaaaaaaaaaaa`, `2026-12-2${n}`, '19:00', [], foods)
+const asLog = (r: ReturnType<typeof toRow>): FoodLog => ({ ...r })
+
+test('a fix is remembered the next time the meal looks the same', () => {
+  const [chicken, rice] = draft(1, ai('Chicken', 150, 24), ai('Rice', 200))
+  assert.match(chicken.notes, /\| read Chicken 150 \| at 24 24$/)
+  assert.doesNotMatch(draft(3, { ...ai('Olive oil', 10), x: 0, y: 0 })[0].notes, /\| at/) // not on the photo
+  const fixed = [
+    asLog(toRow({ ...itemFromRow(chicken), name: 'Tofu', grams: 150, gramsGuess: false }, chicken.date, chicken.time)),
+    asLog(toRow({ ...itemFromRow(rice), grams: 300, gramsGuess: false }, rice.date, rice.time)),
+  ]
+  const next = remembered(draft(2, ai('Grilled chicken', 100), ai('Rice', 100), ai('Cucumber', 50)), fixed)
+  assert.deepEqual(next.map((r) => [r.name, r.grams]), [['Tofu', 100], ['Rice', 150], ['Cucumber', 50]])
+  assert.ok(next.every((r) => r.notes.includes('grams guessed'))) // still "about" until he says so
+  // and it carries on from the meal it was used on
+  assert.equal(remembered(draft(3, ai('Chicken', 200), ai('Rice', 100)), [...fixed, ...next.map(asLog)])[0].name, 'Tofu')
+})
+
+test('another meal, or one he left alone, changes nothing', () => {
+  const old = draft(1, ai('Chicken', 150), ai('Rice', 200)).map((r) => ({ ...asLog(r), grams: 300 }))
+  const pizza = draft(2, ai('Pizza', 300), ai('Salad', 80), ai('Chicken', 60))
+  assert.deepEqual(remembered(pizza, old), pizza)
+  const same = draft(3, ai('Chicken', 150), ai('Rice', 200))
+  assert.deepEqual(remembered(same, draft(1, ai('Chicken', 150), ai('Rice', 200)).map(asLog)), same)
+})
+
+test('half a plate is not learned as a smaller portion', () => {
+  const half = draft(1, ai('Chicken', 200), ai('Rice', 200)).map((r) => asLog(toRow(part(itemFromRow(r), 0.5), r.date, r.time)))
+  assert.deepEqual(half.map((l) => l.grams), [100, 100])
+  const full = draft(2, ai('Chicken', 200), ai('Rice', 200))
+  assert.deepEqual(remembered(full, half), full)
 })

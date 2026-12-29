@@ -2,10 +2,10 @@ import { useState } from 'react'
 import '../styles/move.css'
 import { addDays, localTime } from '../lib/day'
 import { ACTIVITY_KINDS, addActivity, deleteActivity, type ActivityKind, type ActivityLog } from '../lib/activity'
-import { CloseIcon } from './Icons'
+import { BikeIcon, CloseIcon, RunIcon, WalkIcon } from './Icons'
 
 const LABEL: Record<ActivityKind, string> = { walk: 'Walk', run: 'Run', bike: 'Bike', row: 'Row', stairs: 'Stairs', other: 'Other' }
-const QUICK = [10, 20, 30, 45]
+const PICTURES = { walk: WalkIcon, run: RunIcon, bike: BikeIcon }
 
 type Api = {
   add: typeof addActivity
@@ -38,13 +38,11 @@ const clean = (v: string, decimal: boolean) => {
 
 export function Move({ activity, steps, today, onChange, onToast }: Props) {
   const [kind, setKind] = useState<ActivityKind>('walk')
-  const [minutes, setMinutes] = useState('')
+  const [mins, setMins] = useState(30)
   const [km, setKm] = useState('')
   const [busy, setBusy] = useState(false)
   const [viewed, setViewed] = useState(today)
 
-  const mins = Number(minutes)
-  const ready = mins > 0 && mins <= 1440
   const day = viewed > today ? today : viewed
   const isToday = day === today
   const todays = activity.filter((a) => a.date === day)
@@ -56,7 +54,7 @@ export function Move({ activity, steps, today, onChange, onToast }: Props) {
       : new Date(day + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
 
   async function log() {
-    if (!ready || busy) return
+    if (busy) return
     setBusy(true)
     const distance = Number(km) > 0 ? Number(km) : null
     try {
@@ -64,7 +62,6 @@ export function Move({ activity, steps, today, onChange, onToast }: Props) {
       const saved = await api.add({ date: day, time: localTime(), kind, minutes: mins, distance_km: distance })
       const rows = [...activity, saved]
       onChange(rows)
-      setMinutes('')
       setKm('')
       onToast(`${LABEL[kind]} ${mins} min logged`, {
         label: 'Undo',
@@ -94,7 +91,7 @@ export function Move({ activity, steps, today, onChange, onToast }: Props) {
   }
 
   return (
-    <section className="glass card move" aria-label="Move">
+    <section className="card move" aria-label="Move">
       <div className="move-days" role="group" aria-label="Day">
         <button className="move-chip" aria-label="Previous day" disabled={day <= oldest} onClick={() => setViewed(addDays(day, -1))}>
           ‹
@@ -104,33 +101,32 @@ export function Move({ activity, steps, today, onChange, onToast }: Props) {
           ›
         </button>
       </div>
-      <div className="move-kinds" role="group" aria-label="Kind">
-        {ACTIVITY_KINDS.map((k) => (
-          <button key={k} className={k === kind ? 'move-chip on' : 'move-chip'} aria-pressed={k === kind} onClick={() => setKind(k)}>
+      <div className="move-pics" role="group" aria-label="Kind">
+        {(['walk', 'run', 'bike'] as const).map((k) => {
+          const Pic = PICTURES[k]
+          return (
+            <button key={k} aria-pressed={k === kind} onClick={() => setKind(k)}>
+              <Pic />
+              {LABEL[k]}
+            </button>
+          )
+        })}
+      </div>
+      <div className="move-more" role="group" aria-label="Other kinds">
+        {ACTIVITY_KINDS.filter((k) => !(k in PICTURES)).map((k) => (
+          <button key={k} className="link-btn" aria-pressed={k === kind} onClick={() => setKind(k)}>
             {LABEL[k]}
           </button>
         ))}
       </div>
-      <div className="move-quick" role="group" aria-label="Quick minutes">
-        {QUICK.map((q) => (
-          <button key={q} className={String(q) === minutes ? 'move-chip on' : 'move-chip'} onClick={() => setMinutes(String(q))}>
-            {q}
-          </button>
-        ))}
-      </div>
+      <label className="share">
+        <span className="line">
+          <b>{LABEL[kind]}</b>
+          <span>{mins} min</span>
+        </span>
+        <input type="range" className="slide" min={5} max={180} step={5} value={mins} aria-label="Minutes" aria-valuetext={`${mins} minutes`} onChange={(e) => setMins(Number(e.target.value))} style={{ '--at': `${((mins - 5) / 175) * 100}%` } as React.CSSProperties} />
+      </label>
       <div className="move-row">
-        <label className="move-field">
-          <input
-            aria-label="Minutes"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            enterKeyHint="done"
-            placeholder="0"
-            value={minutes}
-            onChange={(e) => setMinutes(clean(e.target.value, false))}
-          />
-          <small>min</small>
-        </label>
         <label className="move-field">
           <input
             aria-label="Kilometres, optional"
@@ -143,7 +139,7 @@ export function Move({ activity, steps, today, onChange, onToast }: Props) {
           />
           <small>km</small>
         </label>
-        <button className="btn move-log" disabled={!ready || busy} onClick={log}>
+        <button className="btn move-log" disabled={busy} onClick={log}>
           Log
         </button>
       </div>

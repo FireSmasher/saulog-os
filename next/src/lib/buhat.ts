@@ -38,6 +38,15 @@ export const isBodyweight = (name: string) => isTimed(name) || /^pull[- ]?up/i.t
 // LIFTS.json. Names stay the ones in his history, so his last weights and bests carry on.
 // buhat.test.ts fails when sets, rest or cues differ from lifts.json.
 export const PLAN_START = '2027-01-05'
+// Lifts and easy runs of January (Nippard's JANUARY 2027 PLAN, section 2). Every other day up to
+// the last one is a rest day of the plan and counts for the streak by itself.
+const PLAN_DAYS = [5, 8, 9, 10, 11, 15, 17, 19, 22, 23, 24, 26, 31].map((d) => `2027-01-${String(d).padStart(2, '0')}`)
+// The plan is one person's, so its rest days count for that account only. The repo is public:
+// a fingerprint of the account id, not the id.
+const PLAN_OWNER = 1361713682
+export const fingerprint = (id: string) => [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
+export const hasPlan = (uid: string) => fingerprint(uid) === PLAN_OWNER
+export const plannedRest = (date: string) => date > PLAN_START && date < PLAN_DAYS.at(-1)! && !PLAN_DAYS.includes(date)
 export const GUIDE: Record<SplitName, GuideItem[]> = {
   'Full Body': [
     { ex: 'Pull-Up', sets: '2 x 1', rest: 90, cue: '8 Jan 2 x 1, 15 Jan 3 x 1, then 3 x 2. First, when fresh. Not clean? Stop' },
@@ -85,6 +94,57 @@ export const GUIDE_ALL: GuideItem[] = Object.values(GUIDE).flat().filter((it, i,
 // The rotation he runs in order. Push and Pull sit outside it.
 export const ORDER: SplitName[] = ['Full Body', 'Upper', 'Lower']
 export const SPLITS: SplitName[] = ['Full Body', 'Upper', 'Lower', 'Push', 'Pull']
+
+// Machine taken: what does the same job. The first ones need the least setting up.
+const SIMILAR: Record<string, string[]> = {
+  'Assisted Pull-Up': ['Lat Pulldown', 'One-Arm Lat Pulldown'],
+  'Barbell Bench Press': ['Machine Chest Press', 'Push-Up'],
+  'Cable Curl': ['DB Curl', 'Machine Preacher Curl'],
+  'Cable Fly': ['Pec Deck', 'DB Fly'],
+  'Face Pulls': ['Reverse Pec Deck', 'DB Rear Delt Fly'],
+  'Leg Extension': ['Goblet Squat', 'DB Split Squat'],
+  'Leg Press': ['Hack Squat', 'Goblet Squat'],
+  'Low-Incline DB Press': ['Incline Chest Press Machine', 'Smith Incline Bench Press'],
+  'One-Arm Lat Pulldown': ['Lat Pulldown', 'Assisted Pull-Up'],
+  'Overhead Cable Tricep Extension': ['DB Overhead Tricep Extension', 'Cable Pushdown'],
+  Plank: ['Side Plank'],
+  'Pull-Up': ['Lat Pulldown', 'Assisted Pull-Up'],
+  'Seated Cable Row': ['Machine Row', 'One-Arm DB Row'],
+  'Seated DB Overhead Press': ['Machine Shoulder Press', 'Smith Overhead Press'],
+  'Single-Arm Cable Lateral Raise': ['DB Lateral Raise', 'Machine Lateral Raise'],
+  'Standing Calf Raise': ['Seated Calf Raise', 'Leg Press Calf Raise'],
+  'Seated Leg Curl': ['Lying Leg Curl', 'DB Romanian Deadlift'],
+}
+
+// The next stand-in for an exercise; after the last one the original comes back.
+export function similarTo(original: string, now: string, inPlan: string[]): string | null {
+  const list = [original, ...(SIMILAR[original] ?? [])].filter((n) => n === now || n === original || !inPlan.includes(n))
+  return list.length > 1 ? list[(list.indexOf(now) + 1) % list.length] : null
+}
+
+// A workout he just writes: one exercise a line, "Bench press 3x10 60kg". No kilos means none.
+export function readWorkout(text: string): { done: { exercise: string; sets: WSet[] }[]; missed: string[] } {
+  const done: { exercise: string; sets: WSet[] }[] = []
+  const missed: string[] = []
+  for (const line of text.split(/\n|;/).map((l) => l.trim()).filter(Boolean)) {
+    const plan = line.match(/(\d{1,2})\s*(?:x|×|sets? of)\s*(\d{1,3})/i)
+    const rest = plan ? line.replace(plan[0], ' ') : line
+    const kg = rest.match(/(-?\d+(?:[.,]\d+)?)\s*(?:kg|kilos?)/i) ?? rest.match(/(?:@|at)?\s*(-?\d+(?:[.,]\d+)?)\s*$/i)
+    const exercise = (kg ? rest.replace(kg[0], ' ') : rest).replace(/\breps?\b|\b(at|with)\s*$|[@,:]/gi, ' ').replace(/\s+/g, ' ').replace(/\s(at|with)$/i, '').trim()
+    const n = Number(plan?.[1])
+    const reps = Number(plan?.[2])
+    if (!plan || !exercise || !n || !reps || n > 20) missed.push(line)
+    else done.push({ exercise: exercise[0].toUpperCase() + exercise.slice(1), sets: Array.from({ length: n }, () => ({ weight: kg ? Number(kg[1].replace(',', '.')) : 0, reps })) })
+  }
+  return { done, missed }
+}
+
+// How strong he was on this exercise, one number a day, oldest first.
+export function climb(rows: WorkoutRow[], item: GuideItem): number[] {
+  const best = new Map<string, number>()
+  for (const r of rows) if (r.sets.length && sameExercise(item, r.exercise)) best.set(r.date, Math.max(best.get(r.date) ?? -Infinity, ...r.sets.map(e1rm)))
+  return [...best].sort(([a], [b]) => a.localeCompare(b)).slice(-12).map(([, v]) => v)
+}
 
 export type Target = { sets: number; lo: number; hi: number; perSide: boolean }
 
@@ -289,14 +349,16 @@ const MAP: Record<string, Work> = {
 }
 
 const WORDS: [RegExp, Work][] = [
-  [/bench|chest|fly|push ?up|dip/, { main: ['chest'], helper: ['triceps', 'deltoids'] }],
+  [/calf/, { main: ['calves'], helper: [] }],
+  [/leg curl/, { main: ['hamstring'], helper: ['calves'] }],
+  [/rear delt|reverse pec/, { main: ['deltoids'], helper: ['upper-back'] }],
+  [/bench|chest|fly|pec|push ?up|dip/, { main: ['chest'], helper: ['triceps', 'deltoids'] }],
   [/overhead press|shoulder press|lateral|raise|delt/, { main: ['deltoids'], helper: ['triceps'] }],
-  [/row|pulldown|pull ?up|chin/, { main: ['upper-back'], helper: ['biceps'] }],
+  [/row|pulldown|pull ?up|\bchin/, { main: ['upper-back'], helper: ['biceps'] }],
   [/curl/, { main: ['biceps'], helper: ['forearm'] }],
   [/tricep|pushdown|skull/, { main: ['triceps'], helper: [] }],
   [/squat|leg press|lunge/, { main: ['quadriceps', 'gluteal'], helper: ['hamstring'] }],
   [/deadlift|rdl|hip thrust/, { main: ['hamstring', 'gluteal'], helper: ['lower-back'] }],
-  [/calf/, { main: ['calves'], helper: [] }],
   [/crunch|plank|ab/, { main: ['abs'], helper: ['obliques'] }],
 ]
 

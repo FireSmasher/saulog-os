@@ -11,6 +11,7 @@ import {
   streak,
   usualFoods,
   usualMeal,
+  usualNow,
   week,
   type FoodLog,
 } from './day.ts'
@@ -109,12 +110,30 @@ test('the usual meal is what he has on at least half of the days', () => {
 
 test('meals group by time and keep after-midnight food last', () => {
   const m = meals([log('2026-10-31', '00:30', 'Late'), log('2026-10-31', '08:00', 'A'), log('2026-10-31', '20:00', 'B')])
-  assert.deepEqual(m.map((x) => x.label), ['Breakfast', 'Dinner'])
-  assert.deepEqual(m[1].logs.map((l) => l.name), ['B', 'Late'])
-  assert.equal(m[1].totals.kcal, 316)
+  assert.deepEqual(m.map((x) => x.label), ['Breakfast', 'Dinner', 'Snack'])
+  assert.deepEqual(m.map((x) => x.logs[0].name), ['A', 'B', 'Late'])
+  assert.equal(m[1].totals.kcal, 158)
 })
 
 test('percent', () => {
   assert.equal(percent(760, 2000), 38)
   assert.equal(percent(10, 0), 0)
+})
+
+test('the usual at this time of day, once', () => {
+  const h = ['2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28'].flatMap((d) => [log(d, '13:00', 'Rice'), log(d, '16:02', 'Whey shake')])
+  const u = usualNow(h, '2026-12-29', '15:40')!
+  assert.deepEqual([u.label, u.time, u.foods.map((f) => f.name)], ['snack', '16:00', ['Whey shake']])
+  assert.equal(usualNow(h, '2026-12-29', '13:10')!.label, 'lunch')
+  assert.equal(usualNow(h, '2026-12-29', '10:00'), null) // nothing he has around then
+  assert.equal(usualNow([...h, log('2026-12-29', '15:30', 'Cake')], '2026-12-29', '15:40'), null) // already ate
+})
+
+test('two photos within 20 minutes are one meal, later ones are not', () => {
+  const m = meals([log('2026-12-30', '14:50', 'A'), log('2026-12-30', '15:08', 'B'), log('2026-12-30', '15:29', 'C')])
+  assert.deepEqual(m.map((x) => x.logs.length), [2, 1])
+})
+
+test('five past midnight and ten to midnight are two meals', () => {
+  assert.equal(meals([log('2026-12-30', '23:50', 'A'), log('2026-12-30', '00:05', 'B')]).length, 2)
 })

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { addDays } from './day.ts'
-import { gain, levelFor, moveXp, rewards, summarise, withOneStreak, type DaySummary } from './rewards.ts'
+import { gain, levelFor, moveXp, rewards, streakOf, summarise, type DaySummary } from './rewards.ts'
 
 const day = (date: string, protein = 100): DaySummary => ({ date, slots: { lunch: 5 }, protein })
 const run = (start: string, n: number, skip: number[] = []) =>
@@ -30,10 +30,11 @@ test('streak counts days, today pending does not break it', () => {
 })
 
 test('a freeze covers one missed day by itself, then it is used up', () => {
-  // 7 days earns a freeze, day 8 missed (covered), days 9-10 logged
+  // day 7 is a big day: the box holds a freeze. Day 8 missed (covered), days 9-10 logged
   const r = rewards({ days: run('2026-10-01', 10, [7]), today: '2026-10-10', proteinTarget: 160 })
   assert.equal(r.streak, 9)
   assert.equal(r.freezes, 0)
+  assert.equal(r.gold, false)
   assert.ok(r.frozen.has('2026-10-08'))
   // two missed in a row with one freeze: the second breaks it
   const b = rewards({ days: run('2026-10-01', 12, [7, 8]), today: '2026-10-12', proteinTarget: 160 })
@@ -41,11 +42,39 @@ test('a freeze covers one missed day by itself, then it is used up', () => {
   assert.equal(b.best, 7)
 })
 
-test('freezes cap at 2 and rest days count', () => {
+test('freezes come only on big days, rest days count, a clean week is gold', () => {
   const r = rewards({ days: run('2026-09-01', 30), today: '2026-09-30', proteinTarget: 160 })
-  assert.equal(r.freezes, 2)
+  assert.equal(r.freezes, 3) // 7, 14 and 30
+  assert.equal(r.gold, true)
   const rest = rewards({ days: run('2026-10-01', 3, [1]), restDays: new Set(['2026-10-02']), today: '2026-10-03', proteinTarget: 160 })
   assert.equal(rest.streak, 3)
+})
+
+test('a workout the day after a miss wins the streak back, food alone does not', () => {
+  const base = { today: '2026-10-07', proteinTarget: 160 }
+  assert.equal(rewards({ ...base, days: run('2026-10-01', 5) }).winBack, 5)
+  assert.equal(rewards({ ...base, days: run('2026-10-01', 7, [5]) }).streak, 1)
+  const won = rewards({ ...base, days: run('2026-10-01', 7, [5]), workoutDays: new Set(['2026-10-07']) })
+  assert.deepEqual([won.streak, won.winBack], [6, null])
+  // one day too late
+  assert.equal(rewards({ ...base, days: run('2026-10-01', 4), workoutDays: new Set(['2026-10-07']) }).streak, 1)
+})
+
+test('a rest day of the January plan carries a streak but never starts one', () => {
+  const r = rewards({ plan: true, days: run('2027-01-04', 2), today: '2027-01-07', proteinTarget: 160 })
+  assert.deepEqual([r.streak, r.todayCounts], [4, true])
+  assert.equal(rewards({ plan: true, days: run('2027-01-04', 2), today: '2027-01-09', proteinTarget: 160 }).winBack, 4) // the lift on Fri 8 was missed
+  assert.equal(rewards({ plan: true, days: [day('2027-01-04')], today: '2027-01-07', proteinTarget: 160 }).streak, 0)
+  // a friend with the same days, without the plan: the rest days are missed days
+  assert.equal(rewards({ days: run('2027-01-04', 2), today: '2027-01-07', proteinTarget: 160 }).streak, 0)
+})
+
+test('the widget and the app give the same streak', () => {
+  const food = run('2026-10-01', 20, [7, 12, 13])
+  const workoutDays = new Set(['2026-10-15'])
+  const a = rewards({ days: food, workoutDays, today: '2026-10-21', proteinTarget: 160 })
+  const w = streakOf({ loggedDays: new Set(food.map((d) => d.date)), workoutDays, restDays: new Set(), today: '2026-10-21' })
+  assert.deepEqual([w.streak, w.freezes, w.todayCounts, w.best], [a.streak, a.freezes, a.todayCounts, a.best])
 })
 
 test('XP: 10 per meal + 1 per food (max 5), protein +10, 7-day bonus +50', () => {
@@ -93,13 +122,4 @@ test('steps give XP on a logged day but never keep a streak alone', () => {
   const withSteps = rewards({ ...base, steps: new Map([['2026-11-10', 8000], ['2026-11-11', 9000]]) })
   assert.equal(withSteps.xp - plain.xp, 16) // 8000 / 500 on the workout day; today has no log
   assert.equal(withSteps.todayCounts, false)
-})
-
-test('the one streak from his dashboard replaces the number, and food alone no longer saves a day', () => {
-  const r = (days: DaySummary[]) => rewards({ days, today: '2026-10-08', proteinTarget: 160 })
-  const before = r(run('2026-10-01', 7)), after = r(run('2026-10-01', 8))
-  assert.deepEqual(withOneStreak(before, null), before)
-  const g = gain(withOneStreak(before, 0), withOneStreak(after, 0))
-  assert.deepEqual([g.streak, g.dayNowSafe, g.milestone, g.freezeEarned], [0, false, null, false])
-  assert.equal(gain(before, after).dayNowSafe, true)
 })

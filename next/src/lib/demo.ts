@@ -4,7 +4,8 @@
 import { addDays, localDate, localTime, type FoodLog } from './day'
 import type { KainApi } from '../components/Kain'
 import type { KainData } from './food'
-import { toRow } from './plate'
+import { itemFromRow, toRow } from './plate'
+import type { KeptPhoto } from './capture'
 import { summarise } from './rewards'
 import type { ActivityLog } from './types-social'
 
@@ -17,9 +18,16 @@ const FOODS: Record<string, [number, number, number, number, number]> = {
   Broccoli: [150, 51, 4, 7, 0.6],
   'Eggs, whole': [120, 172, 15, 1, 12],
   'Whey shake': [35, 135, 27, 3, 2],
+  'Potato wedges': [200, 290, 5, 48, 9],
+  Avocado: [80, 128, 2, 7, 12],
+  Cucumber: [100, 15, 1, 3, 0],
+  Mayonnaise: [30, 204, 0, 0, 22],
 }
 
 let n = 0
+const demoKept: KeptPhoto[] = []
+let demoToday: string[] = [] // today's breakfast rows, which have a photo
+const PLATE = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30"><rect width="40" height="30" fill="#a98"/><circle cx="20" cy="15" r="12" fill="#fff"/><circle cx="20" cy="15" r="7" fill="#c73"/></svg>')
 function row(date: string, time: string, name: string): FoodLog {
   const [grams, kcal, protein, carb, fat] = FOODS[name]
   return {
@@ -47,7 +55,10 @@ function build(today: string): KainData {
     if (i % 2) history.push(row(d, '13:07', 'Broccoli'))
     history.push(row(d, '19:40', 'Eggs, whole'), row(d, '21:00', 'Whey shake'))
   }
-  history.push(row(today, '08:05', 'Oats, rolled'), row(today, '08:06', 'Skyr'))
+  history.push(row(today, '08:20', 'Oats, rolled'), row(today, '08:20', 'Skyr'))
+  const lunch = ['Potato wedges', 'Chicken breast', 'Avocado', 'Cucumber'].map((f) => row(today, '13:05', f))
+  if (new URLSearchParams(location.search).get('day') !== 'new') history.push(...lunch)
+  demoToday = lunch.map((l) => l.id)
   void loggedDates
   return { today, history, days: summarise(history), restDays: [], workoutDays: [], workoutBests: 0, activity: demoActivity(today), steps: { [today]: 6420 }, targets: { kcal: 2000, protein: 160 }, savedAt: Date.now() }
 }
@@ -58,26 +69,37 @@ export const demoApi: KainApi = {
   deleteLog: async () => {},
   deleteLogs: async () => {},
   markRestDay: async () => {},
-  saveMeal: async (items, date, time) =>
-    items.map((i) => ({
-      ...toRow(i, date, time), id: `demo-${n++}`, item_type: 'food', item_id: i.name,
-    })),
+  saveMeal: async (items, date, time) => items.map((i) => toRow(i, date, time)),
   readCache: () => null,
   writeCache: () => {},
   snaps: {
-    send: async () => {},
+    send: () => new Promise((r) => setTimeout(r, 1500)),
+    // ?demo&day=new: what is waiting. Without it his dinner has just logged itself.
     open: async () => {
       const today = localDate()
-      const draft = (id: string, time: string, date = today) => ({
-        id, date, time, since: Date.now(), path: '',
-        photo: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30"><rect width="40" height="30" fill="#a98"/><circle cx="20" cy="15" r="12" fill="#fff"/><circle cx="20" cy="15" r="7" fill="#c73"/></svg>'),
-        rows: [row(date, time, 'Skyr'), row(date, time, 'Oats, rolled')].map((r) => ({ ...r, id: crypto.randomUUID(), notes: '', item_type: 'food', item_id: r.name })),
+      const draft = (id: string, own: boolean, time: string, foods: string[], date = today) => ({
+        id, own, date, time, since: Date.now(), path: '',
+        photo: PLATE,
+        rows: foods.map((f) => ({ ...toRow({ ...itemFromRow(row(date, time, f)), gramsGuess: true, source: 'photo' as const }, date, time), id: crypto.randomUUID() })),
       })
-      return [draft('a', '19:40', addDays(today, -1)), draft('b', '13:05'), { ...draft('c', '16:20'), rows: [] }, { ...draft('d', '19:10'), rows: null }]
+      const dinner = draft('own', true, '19:10', ['Chicken breast', 'Rice, cooked', 'Cucumber', 'Mayonnaise'])
+      if (new URLSearchParams(location.search).get('day') !== 'new') return [dinner]
+      return [
+        { ...dinner, rows: null },
+        { ...draft('none', true, '16:20', []), rows: [] },
+        draft('a', false, '19:40', ['Chicken breast', 'Rice, cooked', 'Cucumber', 'Mayonnaise'], addDays(today, -1)),
+        draft('b', false, '13:05', ['Potato wedges', 'Chicken breast', 'Avocado', 'Cucumber']),
+        draft('c', false, '16:20', ['Skyr']),
+      ]
     },
-    yes: async (s) => s.rows ?? [],
+    yes: async (s) => {
+      demoKept.unshift({ id: s.id, path: s.path, photo: s.photo, logs: (s.rows ?? []).map((r) => r.id) })
+      return s.rows ?? []
+    },
     no: async () => {},
+    kept: async () => [...demoKept, { id: 'k', path: '', photo: PLATE, logs: demoToday }],
   },
+  logsBetween: async () => [],
 }
 
 // Buhat demo: Full Body two days ago, Upper yesterday, so today is Lower with history.

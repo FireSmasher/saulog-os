@@ -40,7 +40,7 @@ function serviceWorker(): Plugin {
     enforce: 'post',
     generateBundle(_options, bundle) {
       const built = Object.keys(bundle).filter((f) => !f.endsWith('.map'))
-      const pub = listFiles('public')
+      const pub = listFiles('public').filter((f) => !f.startsWith('widget/')) // only the widget script loads those
       const hash = createHash('sha256')
       for (const f of built.sort()) {
         const item = bundle[f]

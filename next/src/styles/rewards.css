@@ -2,8 +2,8 @@
    for actions, reward green for rewards only, never red. */
 
 .pill-accent {
-  background: var(--accent-soft);
-  color: color-mix(in srgb, var(--accent) 85%, var(--ink));
+  background: var(--track);
+  color: var(--ink);
   border-color: transparent;
 }
 
@@ -11,7 +11,7 @@
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: rgba(15, 20, 25, 0.28);
+  background: rgba(0, 0, 0, 0.45);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -21,7 +21,7 @@
   width: 100%;
   max-width: 430px;
   background: var(--surface);
-  border-radius: 28px 28px 0 0;
+  border-radius: 20px 20px 0 0;
   padding: 10px 20px calc(env(safe-area-inset-bottom) + 14px);
   display: flex;
   flex-direction: column;
@@ -112,7 +112,7 @@
 .sheet-next {
   align-self: stretch;
   background: var(--track);
-  border-radius: 16px;
+  border-radius: 12px;
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
@@ -131,11 +131,6 @@
   margin-top: 4px;
 }
 
-.btn-quiet {
-  background: var(--track);
-  color: var(--ink);
-}
-
 .sheet-undo {
   padding: 6px;
   color: var(--ink2);
@@ -146,9 +141,6 @@
   inset: 0;
   z-index: 60;
   background-color: var(--field);
-  background-image:
-    radial-gradient(320px 260px at 0 0, var(--glow1), transparent 72%),
-    radial-gradient(300px 300px at 100% 100%, var(--glow2), transparent 72%);
   display: flex;
   flex-direction: column;
   padding: calc(env(safe-area-inset-top) + 60px) var(--pad-x) calc(env(safe-area-inset-bottom) + 20px);
@@ -211,7 +203,8 @@
 
 .milestone-card {
   align-self: stretch;
-  padding: 14px 16px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -231,7 +224,7 @@
 .freeze-note svg {
   width: 22px;
   height: 22px;
-  color: var(--accent);
+  color: var(--ink);
   flex: none;
 }
 
@@ -262,8 +255,8 @@
 }
 
 .freeze.on {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--ink);
+  color: var(--field);
 }
 
 .freeze svg {
@@ -272,9 +265,9 @@
 }
 
 .dot-frozen .dot-mark {
-  background: var(--accent-soft);
+  background: var(--track);
   border-color: transparent;
-  color: var(--accent);
+  color: var(--ink);
 }
 
 .dot-frozen .dot-mark svg {

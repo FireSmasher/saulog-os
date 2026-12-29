@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { localDate } from '../lib/day'
 import { fullDate } from '../lib/dates'
 import { ChevronRightIcon } from './Icons'
+import { Wheel } from './Moves'
 import { userKey } from '../lib/user-store'
-import { newWeighIn, parseWeight, weightTrend, type WeightRow } from '../lib/weight'
+import { newWeighIn, parseWeight, weekLine, weightTrend, type WeightRow } from '../lib/weight'
 
 // Bodyweight card (Edwin, 1 Dec 2026). Every weigh-in goes to Supabase (weight_logs); one
 // that cannot be sent yet waits in a list on this phone and is sent on the next open.
@@ -66,6 +67,7 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
 
   function openForm() {
     const now = newWeighIn()
+    setKg(String(t.last?.kg ?? 80))
     setDate(now.date)
     setTime(now.time)
     setOpen(true)
@@ -91,9 +93,11 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
 
   const t = useMemo(() => weightTrend(rows, today), [rows, today])
   const recent = [...rows].reverse()
+  // Ten kilos both ways from the last weigh-in, in steps of 100 grams.
+  const wheel = useMemo(() => Array.from({ length: 201 }, (_, i) => Math.round(((t.last?.kg ?? 80) - 10) * 10 + i) / 10), [t.last?.kg])
 
   return (
-    <section className="glass card" aria-label="Bodyweight">
+    <section className="card" aria-label="Bodyweight">
       <p className="eyebrow">Weight</p>
       {t.last ? (
         <div>
@@ -111,12 +115,13 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
       ) : (
         <h2 className="card-title">No weigh-ins yet</h2>
       )}
-      <WeightChart rows={rows.slice(-30)} />
+      <WeightChart rows={weekLine(rows).slice(-30)} />
       {open ? (
         <div className="weight-form">
+          <Wheel label="Weight" values={wheel} value={value ?? t.last?.kg ?? 80} show={(n) => `${n.toFixed(1)} kg`} onChange={(n) => setKg(String(n))} />
           <label className="field">
-            kg
-            <input inputMode="decimal" placeholder="92.4" value={kg} autoFocus onChange={(e) => setKg(e.target.value)} />
+            Or type it
+            <input inputMode="decimal" value={kg} onChange={(e) => setKg(e.target.value)} />
           </label>
           <label className="field">
             Day
@@ -167,7 +172,9 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
 
 const dayMonth = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 
-// The last 30 weigh-ins, spaced by date. The newest number is already big above the line.
+// The average of each week up to that day, as one smooth line, spaced by date. The newest number is already big above the line.
+const smooth = (p: number[][]) => p.map(([x, y], i) => (i ? `C${(p[i - 1][0] + x) / 2} ${p[i - 1][1]} ${(p[i - 1][0] + x) / 2} ${y} ${x} ${y}` : `M${x} ${y}`)).join('')
+
 function WeightChart({ rows }: { rows: WeightRow[] }) {
   if (rows.length < 2) return null
   const at = (r: WeightRow) => Date.parse(r.date + 'T12:00:00Z')
@@ -187,7 +194,7 @@ function WeightChart({ rows }: { rows: WeightRow[] }) {
       role="img"
       aria-label={`Weight from ${first.kg} kg on ${dayMonth(first.date)} to ${last.kg} kg on ${dayMonth(last.date)}`}
     >
-      <polyline points={rows.map((r) => `${x(r)},${y(r)}`).join(' ')} />
+      <path d={smooth(rows.map((r) => [x(r), y(r)]))} />
       {[first, ...(middle ? [middle] : [])].map((r) => (
         <g key={key(r)} textAnchor={r === first ? 'start' : 'middle'}>
           <circle cx={x(r)} cy={y(r)} r="4" />
