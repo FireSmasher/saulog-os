@@ -244,6 +244,47 @@ export function itemFromSaid(foods: Food[], s: Said): PlateItem {
   }
 }
 
+// One food read by the AI. A match in his foods wins over the AI's estimate. `strict` is for
+// meals logged without him looking: then his own food must also be close in calories.
+export type AiItem = {
+  name: string
+  grams: number
+  grams_said: boolean
+  kcal_100g: number
+  protein_100g: number
+  carb_100g: number
+  fat_100g: number
+  seen_in_photo: boolean
+}
+
+export function itemFromAi(foods: Food[], a: AiItem, strict = false): PlateItem {
+  const match = bestMatch(foods, a.name)
+  const close = match && a.kcal_100g > 0 && Math.abs(match.kcal - a.kcal_100g) / a.kcal_100g < 0.35
+  const food = close || (match?.mine && !strict) ? match : null
+  return {
+    key: newKey(),
+    name: food ? food.name : a.name,
+    grams: Math.round(a.grams),
+    per100: food
+      ? { kcal: food.kcal, protein: food.protein, carb: food.carb, fat: food.fat }
+      : { kcal: a.kcal_100g, protein: a.protein_100g, carb: a.carb_100g, fat: a.fat_100g },
+    source: a.grams_said ? 'said' : 'photo',
+    gramsGuess: !a.grams_said,
+    nutritionGuess: !food,
+    ...(food?.barcode ? { barcode: food.barcode } : {}),
+  }
+}
+
+// Rows for a meal nobody checks first. Ids come from the photo id, so a repeat is no double.
+export function rowsFromSnap(id: string, date: string, time: string, foods: Food[], ai: unknown) {
+  const ok = (n: unknown, max: number) => typeof n === 'number' && n >= 0 && n <= max
+  return ((Array.isArray(ai) ? ai : []) as AiItem[])
+    .filter((a) => a && typeof a.name === 'string' && a.name.trim() && ok(a.grams, 3000) && a.grams >= 1 && ok(a.kcal_100g, 900) &&
+      ok(a.protein_100g, 100) && ok(a.carb_100g, 100) && ok(a.fat_100g, 100))
+    .slice(0, 30)
+    .map((a, n) => toRow({ ...itemFromAi(foods, { ...a, name: a.name.slice(0, 120) }, true), key: id.slice(0, -2) + n.toString(16).padStart(2, '0') }, date, time))
+}
+
 export function itemNumbers(i: PlateItem): Per100 {
   const f = i.grams / 100
   return {

@@ -881,6 +881,17 @@ Edwin: "do it all for me". Deployed through the Supabase editor, JWT check on.
 - Tested live: no key 401, public key 401, app preflight 200. Tested with fake callers: only the listed id passes.
 - Waiting on Edwin: the secret `ANTHROPIC_API_KEY`. No real meal photo has gone through yet.
 
+## UPDATE 2026-12-29, later (Sevro): "Did you eat this?"
+
+- Edwin's words: he wants the system to check the time of photos that look like food, "and then at end of day, I need to just confirm on saulog os app whether it was actually what i ate or not".
+- Snap it sends the photo and returns at once. A `food_photos` row with empty `log_ids` = an open question.
+- food-parse stores `jobs/<id>.meal` (kept up to 3 days while the Mac is off). The Mac's answer becomes a draft: `<user id>/drafts/<id>.json` in the `meal-photos` bucket. Nothing is logged yet.
+- The Kain screen shows "Did you eat this?" with Yes, No and Yes to all. Yes writes `food_logs` with fixed ids (no doubles). No deletes the photo and the draft.
+- Tap a food's calories to remove it. The + button keeps the older plate screen.
+- `supabase/functions/food-parse/bundled.ts` is the file to paste into Supabase (`npm run bundle` makes it).
+- NOT built: getting normal camera photos in by themselves. The Mac's Photos library is closed by the Marrow guard; opening any route is Edwin's decision.
+- NOT tested: a real photo from his phone.
+
 ## UPDATE 2026-12-29 (Sevro): meal photos are read by the Mac, free
 - Edwin is on Pro: no API credit, no payment. He asked for another way. `food-parse` no longer calls Claude and no longer needs ANTHROPIC_API_KEY (this replaces "food-parse is live" above).
 - Way: app > `food-parse` (checks FOOD_PARSE_USERS) > job in private bucket `meal-photos/jobs/` > `scripts/food-worker.mjs` on the Mac > `gemma4:26b` in Ollama > answer back. Job files are deleted when read; leftovers after 2 minutes.

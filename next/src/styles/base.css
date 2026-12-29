@@ -169,6 +169,12 @@ button {
   overflow-wrap: anywhere;
 }
 
+button.list-end {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
 .list-end {
   display: flex;
   flex-direction: column;
@@ -734,4 +740,40 @@ button {
 .food-sub {
   font: var(--t-small);
   color: var(--ink2);
+}
+
+/* Meals to check: one photo, its foods, Yes or No. */
+.snaps {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.snap {
+  display: flex;
+  gap: 12px;
+}
+
+.snap img {
+  width: 84px;
+  height: 84px;
+  flex: none;
+  border-radius: 14px;
+  object-fit: cover;
+}
+
+.snap-main {
+  display: grid;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.snap-answer {
+  display: flex;
+  gap: 8px;
+}
+
+.snap-answer .btn {
+  flex: 1;
 }

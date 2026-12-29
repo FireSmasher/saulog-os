@@ -77,7 +77,7 @@ if (process.argv[2] === 'run') {
       if (!job.id) continue
       const t = Date.now()
       const out = await readMeal(job).then((items) => ({ items }), (e) => ({ error: String(e) }))
-      await call({ done: job.id, model: MODEL, ...out })
+      await call({ done: job.id, log: job.log, model: MODEL, ...out })
       console.log(new Date().toISOString(), out.error ?? out.items.length + ' foods', Date.now() - t + ' ms')
     } catch (e) {
       console.error(new Date().toISOString(), String(e))

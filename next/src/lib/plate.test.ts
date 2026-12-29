@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import {
+import { rowsFromSnap,
   barcodeVariants,
   findBarcode,
   foodsFromHistory,
@@ -83,4 +83,21 @@ test('plate totals and the food_logs row', () => {
   assert.equal(row.kcal, 228)
   assert.equal(row.notes, 'saulog-next: said')
   assert.equal(row.item_type, 'food')
+})
+
+test('a snapped meal: same ids on a repeat, bad numbers dropped, his own food only when close', () => {
+  const ai = { grams: 200, grams_said: false, protein_100g: 20, carb_100g: 1, fat_100g: 5, seen_in_photo: true }
+  const id = '11111111-2222-4333-8444-555555555555'
+  const mine = [{ name: 'Rice cakes', kcal: 380, protein: 8, carb: 80, fat: 3, mine: 5 }]
+  const list = [
+    { ...ai, name: 'Rice', kcal_100g: 130 },
+    { ...ai, name: 'Rice cakes', kcal_100g: 390 },
+    { ...ai, name: 'Bad', kcal_100g: 5000 },
+    { ...ai, name: 'None', kcal_100g: 100, grams: 0 },
+  ]
+  const rows = rowsFromSnap(id, '2026-12-29', '13:00', mine, list)
+  assert.deepEqual(rows.map((r) => [r.name, r.kcal]), [['Rice', 260], ['Rice cakes', 760]])
+  assert.deepEqual(rowsFromSnap(id, '2026-12-29', '13:00', mine, list).map((r) => r.id), rows.map((r) => r.id))
+  assert.notEqual(rows[0].id, rows[1].id)
+  assert.deepEqual(rowsFromSnap(id, '2026-12-29', '13:00', mine, null), [])
 })

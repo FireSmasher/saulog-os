@@ -5,27 +5,12 @@ import { loadWorkouts } from './workouts'
 import { loadActivity, loadSteps, type ActivityLog } from './activity'
 import { bestCount } from './buhat'
 import { storedUser, userKey } from './user-store'
+import { COLUMNS, toLog } from './log-row'
 
-export const COLUMNS = 'id, date, time, name, grams, kcal, protein, carb, fat, is_restaurant, item_type, item_id'
+export { COLUMNS, toLog }
+
 const PAGE = 1000 // Supabase returns at most 1,000 rows per request
 export const HISTORY_DAYS = 42 // six weeks for usual foods and usual meal times
-
-export function toLog(r: Record<string, unknown>): FoodLog {
-  return {
-    id: String(r.id),
-    date: String(r.date),
-    time: String(r.time).slice(0, 5),
-    name: String(r.name ?? ''),
-    grams: Number(r.grams),
-    kcal: Number(r.kcal),
-    protein: Number(r.protein),
-    carb: Number(r.carb),
-    fat: Number(r.fat),
-    is_restaurant: Boolean(r.is_restaurant),
-    item_type: r.item_type == null ? null : String(r.item_type),
-    item_id: r.item_id == null ? null : String(r.item_id),
-  }
-}
 
 // Six weeks of rows, today included.
 async function loadHistory(today: string): Promise<FoodLog[]> {

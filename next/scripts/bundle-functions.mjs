@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const FUNCS = ['nudge', 'widget']
+const FUNCS = ['nudge', 'widget', 'food-parse']
 const check = process.argv.includes('--check')
 let stale = []
 

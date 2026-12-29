@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } 
 import type { Session } from '@supabase/supabase-js'
 import { rememberedEmail, supabase } from './lib/supabase'
 import { clearCache, deleteLog, deleteLogs, loadKain, logAgain, markRestDay, readCache, writeCache } from './lib/food'
-import { saveMeal } from './lib/capture'
+import { confirmSnap, dropSnap, openSnaps, saveMeal, snapMeal } from './lib/capture'
 import { TabBar, type Tab } from './components/TabBar'
 import { Kain, type KainApi, type ToastAction } from './components/Kain'
 import type { BuhatApi } from './components/Buhat'
@@ -83,6 +83,7 @@ function useLiveApi(userId: string | undefined): KainApi | null {
             readCache: () => readCache(userId),
             writeCache: (d) => writeCache(userId, d),
             saveMeal,
+            snaps: { send: snapMeal, open: openSnaps, yes: confirmSnap, no: dropSnap },
             deleteLogs,
             markRestDay,
           }

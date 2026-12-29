@@ -64,6 +64,19 @@ export const demoApi: KainApi = {
     })),
   readCache: () => null,
   writeCache: () => {},
+  snaps: {
+    send: async () => {},
+    open: async () => {
+      const today = localDate()
+      const draft = (id: string, time: string, date = today) => ({
+        id, date, time, since: Date.now(), path: '', photo: '',
+        rows: [row(date, time, 'Skyr'), row(date, time, 'Oats, rolled')].map((r) => ({ ...r, id: crypto.randomUUID(), notes: '', item_type: 'food', item_id: r.name })),
+      })
+      return [draft('a', '19:40', addDays(today, -1)), draft('b', '13:05'), { ...draft('c', '16:20'), rows: [] }, { ...draft('d', '19:10'), rows: null }]
+    },
+    yes: async (s) => s.rows ?? [],
+    no: async () => {},
+  },
 }
 
 // Buhat demo: Full Body two days ago, Upper yesterday, so today is Lower with history.

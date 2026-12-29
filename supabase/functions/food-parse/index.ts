@@ -1,14 +1,20 @@
 // Supabase Edge Function: food-parse. Passes a meal photo and/or what he said to his Mac,
 // where scripts/food-worker.mjs reads it with a local model (free), and returns the draft.
-// Never logs anything itself: the app shows the draft and he taps Log.
-// Deploy: Supabase dashboard > Edge Functions > food-parse > Code. Keep JWT check ON.
+// With `log` (a food_photos id) nobody waits: when the Mac answers, a draft is saved in the
+// owner's own folder and the app asks "Did you eat this?". Only his Yes writes to food_logs.
+// Deploy: npm run bundle, then paste bundled.ts into Supabase > Edge Functions > food-parse > Code.
+// Keep JWT check ON.
 // Secret: FOOD_PARSE_USERS (user ids that may call it, comma separated).
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0'
+import { foodsFromHistory, rowsFromSnap } from '../../../next/src/lib/plate.ts'
+import { COLUMNS, toLog } from '../../../next/src/lib/log-row.ts'
 
 // Public half of the key on his Mac. Not a secret: it can only check, not sign.
 const WORKER_KEY = 'MCowBQYDK2VwAyEAbHFiwNGfaPu/9T9OEFStYS6UJbNc3BQivrrxwG5syrE='
 const MAX_IMAGE_B64 = 2_500_000
 const STALE_MS = 120_000
+const MEAL_STALE_MS = 3 * 24 * 3600_000 // a photo waits this long for the Mac
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const CORS = {
   'Access-Control-Allow-Origin': 'https://firesmasher.github.io',
@@ -50,13 +56,36 @@ Deno.serve(async (req) => {
     return data ? JSON.parse(await data.text()) : null
   }
 
+  // Throws when a write fails: the job then stays and the Mac tries again.
+  const draftMeal = async (id: string, items: unknown) => {
+    const photo = await db.from('food_photos').select('user_id, date, time').eq('id', id).maybeSingle()
+    if (photo.error) throw photo.error
+    if (!photo.data) return // he removed it
+    const { user_id, date, time } = photo.data
+    const since = new Date(Date.now() - 42 * 24 * 3600_000).toISOString().slice(0, 10)
+    const past = await db.from('food_logs').select(COLUMNS).eq('user_id', user_id).gte('date', since).order('date', { ascending: false }).limit(1000)
+    if (past.error) throw past.error
+    const rows = rowsFromSnap(id, date, String(time).slice(0, 5), foodsFromHistory(past.data.map(toLog)), items)
+    const saved = await box.upload(`${user_id}/drafts/${id}.json`, JSON.stringify(rows), { contentType: 'application/json', cacheControl: '0', upsert: true })
+    if (saved.error) throw saved.error
+  }
+
   const raw = await req.text()
   const sig = req.headers.get('x-worker-sig')
   if (sig) {
     if (!(await fromWorker(sig, req.headers.get('x-worker-ts') ?? '', raw))) return json({ error: 'not_allowed' }, 401)
     const msg = JSON.parse(raw)
     if (msg.done) {
-      if (!/^[0-9a-f-]{36}$/.test(msg.done)) return json({ error: 'bad_id' }, 400)
+      if (!UUID.test(msg.done)) return json({ error: 'bad_id' }, 400)
+      if (msg.log) {
+        try {
+          await draftMeal(msg.done, msg.items)
+        } catch (e) {
+          return json({ error: String((e as Error).message ?? e) }, 502)
+        }
+        await box.remove([`jobs/${msg.done}.meal`])
+        return json({ ok: true })
+      }
       const { error } = await put(msg.done + '.done', { items: msg.items, error: msg.error, model: msg.model })
       return error ? json({ error: error.message }, 502) : json({ ok: true })
     }
@@ -64,11 +93,15 @@ Deno.serve(async (req) => {
     for (const end = Date.now() + 50_000; Date.now() < end; await sleep(2000)) {
       const { data, error } = await box.list('jobs')
       if (error) return json({ error: error.message }, 502)
-      const old = data.filter((f) => Date.now() - Date.parse(f.created_at) > STALE_MS)
+      const old = data.filter((f) => Date.now() - Date.parse(f.created_at) > (f.name.endsWith('.meal') ? MEAL_STALE_MS : STALE_MS))
       if (old.length) await box.remove(old.map((f) => 'jobs/' + f.name))
       const next = data.find((f) => !old.includes(f) && f.name.endsWith('.job'))
       const job = next && (await take(next.name))
       if (job) return json({ id: next.name.slice(0, -4), ...job })
+      // A meal stays in the box until it is logged, so nothing is lost if the Mac stops halfway.
+      const meal = data.find((f) => !old.includes(f) && f.name.endsWith('.meal'))
+      const { data: kept } = meal ? await box.download('jobs/' + meal.name) : { data: null }
+      if (kept) return json({ id: meal!.name.slice(0, -5), log: true, ...JSON.parse(await kept.text()) })
     }
     return json({})
   }
@@ -81,7 +114,7 @@ Deno.serve(async (req) => {
   const allowed = (Deno.env.get('FOOD_PARSE_USERS') ?? '').split(',').map((x) => x.trim())
   if (!userId || !allowed.includes(userId)) return json({ error: 'not_allowed' }, 401)
 
-  let body: { image?: unknown; transcript?: unknown; onPlate?: unknown }
+  let body: { log?: unknown; image?: unknown; transcript?: unknown; onPlate?: unknown }
   try {
     body = JSON.parse(raw)
   } catch {
@@ -92,6 +125,15 @@ Deno.serve(async (req) => {
   const onPlate = Array.isArray(body.onPlate) ? body.onPlate.filter((x) => typeof x === 'string').slice(0, 30) : []
   if (!image && !transcript) return json({ error: 'empty' }, 400)
   if (image.length > MAX_IMAGE_B64) return json({ error: 'image_too_big' }, 413)
+
+  if (body.log !== undefined) {
+    if (typeof body.log !== 'string' || !UUID.test(body.log) || !image) return json({ error: 'bad_id' }, 400)
+    const own = await db.from('food_photos').select('id').eq('id', body.log).eq('user_id', userId).maybeSingle()
+    if (own.error) return json({ error: 'queue' }, 502)
+    if (!own.data) return json({ error: 'not_allowed' }, 403)
+    const { error } = await put(body.log + '.meal', { image, transcript, onPlate })
+    return error ? json({ error: 'queue' }, 502) : json({ queued: true }, 202)
+  }
 
   const id = crypto.randomUUID()
   const { error } = await put(id + '.job', { image, transcript, onPlate })

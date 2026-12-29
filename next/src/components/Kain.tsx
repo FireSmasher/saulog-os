@@ -20,7 +20,7 @@ import {
 import { HISTORY_DAYS, type KainData } from '../lib/food'
 import { gain as gainOf, rewards as rewardsFrom, summarise, withOneStreak, type Gain, type MoveDay } from '../lib/rewards'
 import { Bar, JustLogged, Milestone, StreakSheet } from './Rewards'
-import type { saveMeal } from '../lib/capture'
+import type { confirmSnap, dropSnap, openSnaps, saveMeal, Snap, snapMeal } from '../lib/capture'
 import { saveOnce } from '../lib/save-once'
 import { storedUser, userKey } from '../lib/user-store'
 import type { CaptureMode } from './Capture'
@@ -38,6 +38,8 @@ export type KainApi = {
   readCache: () => KainData | null
   writeCache: (data: KainData) => void
   saveMeal: typeof saveMeal
+  // Snap it: photo in, foods found later, he only says Yes or No.
+  snaps: { send: typeof snapMeal; open: typeof openSnaps; yes: typeof confirmSnap; no: typeof dropSnap }
   deleteLogs: (ids: string[]) => Promise<void>
   markRestDay: (date: string) => Promise<void>
 }
@@ -108,6 +110,8 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
     const m = import.meta.env.DEV ? new URLSearchParams(location.search).get('capture') : null
     return m ? { mode: m as CaptureMode } : null
   })
+  const [snaps, setSnaps] = useState<Snap[]>([])
+  const [answering, setAnswering] = useState(false)
   const loading = useRef(false)
   const lastLoad = useRef(0)
   const cameraRef = useRef<HTMLInputElement>(null)
@@ -140,6 +144,33 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
     setCapture(null)
     const g = applyRows(rows)
     if (g) setSheet({ kind: 'logged', rows, gain: g })
+  }
+
+  async function snap(file: File) {
+    onToast('Sending your photo')
+    try {
+      await api.snaps.send(file, localDate(), localTime())
+      onToast('Got it. Say yes or no when it suits you.')
+      setSnaps(await api.snaps.open())
+    } catch {
+      onToast('Photo not sent. Check the plate and tap Log.')
+      setCapture({ mode: 'photo', file })
+    }
+  }
+
+  async function answer(list: Snap[], yes: boolean) {
+    if (answering) return
+    setAnswering(true)
+    const done = await Promise.allSettled(list.map((s) => (yes ? api.snaps.yes(s) : api.snaps.no(s).then(() => [] as FoodLog[]))))
+    setAnswering(false)
+    const ok = list.filter((_, i) => done[i].status === 'fulfilled')
+    setSnaps((l) => l.filter((s) => !ok.some((x) => x.id === s.id)))
+    const rows = done.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
+    if (ok.length < list.length) onToast('Not all saved. Check your connection and tap again.')
+    if (!rows.length) return
+    if (rows.every((r) => r.date === today)) return logged(rows)
+    applyRows(rows)
+    if (ok.length === list.length) onToast('Logged on the day you ate it')
   }
 
   async function undoRows(rows: FoodLog[]) {
@@ -183,6 +214,7 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
       lastLoad.current = Date.now()
       setError('')
       api.writeCache(fresh)
+      setSnaps(await api.snaps.open())
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -207,6 +239,16 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
       window.clearInterval(tick)
     }
   }, [refresh])
+
+  // While a fresh photo is being read and the app is open, look for the answer.
+  const reading = snaps.some((s) => !s.rows && now.getTime() - s.since < 5 * 60_000)
+  useEffect(() => {
+    if (!reading) return
+    const t = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void api.snaps.open().then(setSnaps, () => {})
+    }, 5000)
+    return () => window.clearInterval(t)
+  }, [api, reading])
 
   // Dev only: ?demo&sheet=logged|milestone|streak opens a reward screen for screenshots.
   const devSheet = useRef(import.meta.env.DEV ? new URLSearchParams(location.search).get('sheet') : null)
@@ -318,6 +360,7 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
   const kcalLeft = kcalTarget - view.eaten.kcal
   const next = view.hist.find((h) => h.id === view.card.slot)
   const usual = next ? usualMeal(view.usual, next.days) : []
+  const ready = snaps.filter((s) => s.rows?.length)
   const early = next && next.id !== slotOf(localTime(now)) // logged ahead of its own time of day
 
   return (
@@ -337,9 +380,48 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
         onChange={(e) => {
           const file = e.target.files?.[0]
           e.target.value = ''
-          if (file) setCapture({ mode: 'photo', file })
+          if (file) void snap(file)
         }}
       />
+      {snaps.length > 0 && (
+        <section className="glass card snaps" aria-label="Meals to check">
+          <h2 className="card-title">Did you eat this?</h2>
+          {snaps.map((s) => (
+            <div key={s.id} className="snap">
+              {s.photo && <img src={s.photo} alt="" />}
+              <div className="snap-main">
+                <b>
+                  {s.date === today ? '' : `${s.date === addDays(today, -1) ? 'Yesterday' : s.date} `}
+                  {s.time}
+                  {s.rows?.length ? ` · ${fmt(s.rows.reduce((t, r) => t + r.kcal, 0))} kcal` : ''}
+                </b>
+                <small className="muted">
+                  {s.rows?.length
+                    ? s.rows.map((r) => `${shortName(r.name)} ${gramsLabel(r.grams)}`).join(', ')
+                    : s.rows
+                      ? 'No food found in this photo'
+                      : 'Waiting for your Mac to read it'}
+                </small>
+                <div className="snap-answer">
+                  <button className="btn btn-out" disabled={answering} onClick={() => void answer([s], false)}>
+                    {s.rows?.length ? 'No' : 'Remove'}
+                  </button>
+                  {!!s.rows?.length && (
+                    <button className="btn" disabled={answering} onClick={() => void answer([s], true)}>
+                      Yes
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+          {ready.length > 1 && (
+            <button className="btn" disabled={answering} onClick={() => void answer(ready, true)}>
+              Yes to all {ready.length}
+            </button>
+          )}
+        </section>
+      )}
       <section aria-label="Today">
         <p className="lead-number">{fmt(kcalTarget > 0 ? Math.abs(kcalLeft) : view.eaten.kcal)}</p>
         <p className="lead-label">{kcalTarget > 0 ? (kcalLeft >= 0 ? 'kcal left today' : 'kcal over today') : 'kcal eaten today'}</p>
@@ -404,10 +486,14 @@ export function Kain({ api, footer, onToast, plusSignal }: Props) {
                   <b>{l.name}</b>
                   <small>{gramsLabel(l.grams)}</small>
                 </span>
-                <span className="list-end">
+                <button
+                  className="list-end"
+                  aria-label={`${l.name}, ${fmt(l.kcal)} kcal. Remove`}
+                  onClick={() => onToast(shortName(l.name), { label: 'Remove', run: () => void undoRows([l]) })}
+                >
                   <b>{fmt(l.kcal)} kcal</b>
                   <small>{fmt(l.protein)} g protein</small>
-                </span>
+                </button>
               </li>
             ))}
           </ul>

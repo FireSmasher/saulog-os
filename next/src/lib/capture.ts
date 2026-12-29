@@ -1,14 +1,14 @@
 // Network side of logging a meal: the food library file, live barcode lookup, the AI
 // draft (Edge Function food-parse), saving rows and the photo thumbnail.
-import { supabase } from './supabase'
+import { myId, supabase } from './supabase'
 import { toLog, COLUMNS } from './food'
 import type { FoodLog } from './day'
 import {
-  bestMatch,
   barcodeVariants,
   libraryFromRows,
-  newKey,
+  itemFromAi,
   toRow,
+  type AiItem,
   type Food,
   type LibraryRow,
   type PlateItem,
@@ -85,21 +85,8 @@ export async function preparePhoto(file: File): Promise<Photo> {
 
 // ---------- AI draft ----------
 
-type AiItem = {
-  name: string
-  grams: number
-  grams_said: boolean
-  kcal_100g: number
-  protein_100g: number
-  carb_100g: number
-  fat_100g: number
-  seen_in_photo: boolean
-}
-
 export type AiResult = { items: PlateItem[] } | { error: string }
 
-// Each AI food is matched to his library first (his own numbers win); only foods with no
-// match keep the AI's estimate, and are marked as such.
 export async function askAi(foods: Food[], photo: Photo | null, transcript: string, onPlate: string[]): Promise<AiResult> {
   const { data, error } = await supabase.functions.invoke('food-parse', {
     body: { image: photo?.ai, transcript, onPlate },
@@ -114,26 +101,7 @@ export async function askAi(foods: Food[], photo: Photo | null, transcript: stri
     }
     return { error: code }
   }
-  const items: PlateItem[] = []
-  for (const a of ((data as { items?: AiItem[] })?.items ?? []).filter((x) => x && x.name && x.grams > 0)) {
-    const match = bestMatch(foods, a.name)
-    const source = a.grams_said ? 'said' : 'photo'
-    const usable = match && match.mine // his own food: trust his numbers
-    const libraryClose = match && !match.mine && a.kcal_100g > 0 && Math.abs(match.kcal - a.kcal_100g) / a.kcal_100g < 0.35
-    const food = usable || libraryClose ? match! : null
-    items.push({
-      key: newKey(),
-      name: food ? food.name : a.name,
-      grams: Math.round(a.grams),
-      per100: food
-        ? { kcal: food.kcal, protein: food.protein, carb: food.carb, fat: food.fat }
-        : { kcal: a.kcal_100g, protein: a.protein_100g, carb: a.carb_100g, fat: a.fat_100g },
-      source,
-      gramsGuess: !a.grams_said,
-      nutritionGuess: !food,
-      ...(food?.barcode ? { barcode: food.barcode } : {}),
-    })
-  }
+  const items = ((data as { items?: AiItem[] })?.items ?? []).filter((x) => x && x.name && x.grams > 0).map((a) => itemFromAi(foods, a))
   return { items }
 }
 
@@ -160,4 +128,70 @@ async function saveThumb(photo: Photo, date: string, time: string, logIds: strin
   } catch {
     // not set up yet
   }
+}
+
+// ---------- Snap and forget ----------
+
+// Sends the photo off and returns. His Mac reads it and food-parse saves a draft, also when the
+// app is closed. Nothing counts until he says Yes. A food_photos row with no log_ids is open.
+export async function snapMeal(file: File, date: string, time: string): Promise<void> {
+  const photo = await preparePhoto(file)
+  URL.revokeObjectURL(photo.preview)
+  const id = crypto.randomUUID()
+  const path = `${await myId()}/${date}/${time.replace(':', '')}-${id.slice(0, 8)}.jpg`
+  const up = await supabase.storage.from('meal-photos').upload(path, photo.thumb, { contentType: 'image/jpeg' })
+  if (up.error) throw up.error
+  const row = await supabase.from('food_photos').insert({ id, date, time, path })
+  if (row.error) throw row.error
+  const { error } = await supabase.functions.invoke('food-parse', { body: { image: photo.ai, log: id } })
+  if (error) {
+    await dropSnap({ id, path })
+    throw error
+  }
+}
+
+type DraftRow = ReturnType<typeof toRow>
+export type Snap = { id: string; date: string; time: string; since: number; path: string; photo: string; rows: DraftRow[] | null }
+
+const draftPath = async (id: string) => `${await myId()}/drafts/${id}.json`
+
+// rows: null = not read yet, [] = no food found.
+export async function openSnaps(): Promise<Snap[]> {
+  const { data, error } = await supabase
+    .from('food_photos')
+    .select('id, date, time, path, created_at')
+    .eq('user_id', await myId())
+    .eq('log_ids', '{}')
+    .order('date')
+    .order('time')
+  if (error) throw error
+  const box = supabase.storage.from('meal-photos')
+  return Promise.all(
+    (data ?? []).map(async (r) => {
+      const [draft, thumb] = await Promise.all([box.download(await draftPath(String(r.id))), box.createSignedUrl(String(r.path), 3600)])
+      return {
+        id: String(r.id), date: String(r.date), time: String(r.time).slice(0, 5), since: Date.parse(String(r.created_at)),
+        path: String(r.path), photo: thumb.data?.signedUrl ?? '',
+        rows: draft.data ? (JSON.parse(await draft.data.text()) as DraftRow[]) : null,
+      }
+    }),
+  )
+}
+
+// Yes: the draft becomes his meal. The row ids are fixed, so a second tap is no double.
+export async function confirmSnap(s: Snap): Promise<FoodLog[]> {
+  const { data, error } = await supabase.from('food_logs').upsert(s.rows ?? [], { onConflict: 'id' }).select(COLUMNS)
+  if (error) throw error
+  const saved = (data ?? []).map(toLog)
+  const marked = await supabase.from('food_photos').update({ log_ids: saved.map((l) => l.id) }).eq('id', s.id)
+  if (marked.error) throw marked.error
+  void supabase.storage.from('meal-photos').remove([await draftPath(s.id)])
+  return saved
+}
+
+// No: the photo, its row and the draft all go.
+export async function dropSnap(s: Pick<Snap, 'id' | 'path'>): Promise<void> {
+  const { error } = await supabase.from('food_photos').delete().eq('id', s.id)
+  if (error) throw error
+  void supabase.storage.from('meal-photos').remove([s.path, await draftPath(s.id)])
 }
