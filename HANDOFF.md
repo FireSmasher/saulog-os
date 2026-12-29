@@ -880,3 +880,13 @@ Edwin: "do it all for me". Deployed through the Supabase editor, JWT check on.
 - Found while testing: the JWT switch alone let the public app key call it. The function now asks Supabase who the caller is and only lets ids in the secret `FOOD_PARSE_USERS` through (set to Edwin). For a crew friend: add the id there, comma separated.
 - Tested live: no key 401, public key 401, app preflight 200. Tested with fake callers: only the listed id passes.
 - Waiting on Edwin: the secret `ANTHROPIC_API_KEY`. No real meal photo has gone through yet.
+
+## UPDATE 2026-12-29 (Sevro): meal photos are read by the Mac, free
+- Edwin is on Pro: no API credit, no payment. He asked for another way. `food-parse` no longer calls Claude and no longer needs ANTHROPIC_API_KEY (this replaces "food-parse is live" above).
+- Way: app > `food-parse` (checks FOOD_PARSE_USERS) > job in private bucket `meal-photos/jobs/` > `scripts/food-worker.mjs` on the Mac > `gemma4:26b` in Ollama > answer back. Job files are deleted when read; leftovers after 2 minutes.
+- The Mac signs each request with `~/Library/Application Support/saulog-food/worker.pem` (never commit). The function holds only the public half. New key = new WORKER_KEY in index.ts and a new deploy.
+- Runs as LaunchAgent `com.edwinsaulog.food-worker`; log and running copy in the same folder. After editing the script: copy it there, then `launchctl kickstart -k gui/$(id -u)/com.edwinsaulog.food-worker`.
+- Model test, 3 of his meal photos: gemma4 9 to 14 s, qwen3.6 9 to 33 s, both named the main foods. Grams from a photo are guesses; spoken grams are kept.
+- Limits: the Mac must be on, online and logged in. If not, the app says so after 50 s and he types it.
+- Test: `node --test scripts/food-parse.test.mjs`. Undo: deploy index.ts from commit d48b266 and `launchctl bootout gui/$(id -u)/com.edwinsaulog.food-worker`.
+- Still open: first real photo from his phone.

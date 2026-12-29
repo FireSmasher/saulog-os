@@ -189,7 +189,9 @@ export function Capture({ mode, initialFile, history, usual, onUsual, onClose, o
     if ('error' in res) {
       const off = res.error === 'no_key' || res.error === 'unreachable'
       setStatus(
-        off
+        res.error === 'mac_off'
+          ? 'Your Mac is off or busy, and it reads the photos. Say or type the foods and grams.'
+          : off
           ? 'Photo reading is not switched on yet. Say or type the foods and grams.'
           : 'Could not read that. Say or type the foods and grams.',
       )
