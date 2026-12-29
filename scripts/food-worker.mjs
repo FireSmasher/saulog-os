@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { sign } from 'node:crypto'
 import { homedir } from 'node:os'
+import { pathToFileURL } from 'node:url'
 
 const URL = 'https://dmyelqbeifdirjpqvhsl.supabase.co/functions/v1/food-parse'
 const APP_KEY = 'sb_publishable_oaRcQ24PWSG56ntbdGBDWg_mIeCcul8' // public, same as in the app
@@ -70,13 +71,16 @@ export async function call(msg) {
   return res.json()
 }
 
-if (process.argv[2] === 'run') {
+if (process.argv[2] === 'run' && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const failed = {}
   for (;;) {
     try {
       const job = await call({ next: true })
       if (!job.id) continue
       const t = Date.now()
       const out = await readMeal(job).then((items) => ({ items }), (e) => ({ error: String(e) }))
+      // A meal photo stays in the queue, so a slow model is no "no food found". Three tries.
+      if (job.log && out.error && (failed[job.id] = (failed[job.id] ?? 0) + 1) < 3) throw new Error(out.error)
       await call({ done: job.id, log: job.log, model: MODEL, ...out })
       console.log(new Date().toISOString(), out.error ?? out.items.length + ' foods', Date.now() - t + ' ms')
     } catch (e) {

@@ -62,12 +62,32 @@ Deno.serve(async (req) => {
     if (photo.error) throw photo.error
     if (!photo.data) return // he removed it
     const { user_id, date, time } = photo.data
+    await saveDraft(id, user_id, date, String(time).slice(0, 5), items)
+  }
+  const saveDraft = async (id: string, user_id: string, date: string, time: string, items: unknown) => {
     const since = new Date(Date.now() - 42 * 24 * 3600_000).toISOString().slice(0, 10)
     const past = await db.from('food_logs').select(COLUMNS).eq('user_id', user_id).gte('date', since).order('date', { ascending: false }).limit(1000)
     if (past.error) throw past.error
-    const rows = rowsFromSnap(id, date, String(time).slice(0, 5), foodsFromHistory(past.data.map(toLog)), items)
+    const rows = rowsFromSnap(id, date, time, foodsFromHistory(past.data.map(toLog)), items)
     const saved = await box.upload(`${user_id}/drafts/${id}.json`, JSON.stringify(rows), { contentType: 'application/json', cacheControl: '0', upsert: true })
     if (saved.error) throw saved.error
+    return rows.length
+  }
+  // A food photo his Mac found among his camera photos. The row comes last: it is what the app shows.
+  const cameraMeal = async (m: { id: string; date: string; time: string; image: string; items: unknown }) => {
+    const user_id = (Deno.env.get('FOOD_PARSE_USERS') ?? '').split(',')[0].trim()
+    if (!user_id) throw new Error('no user')
+    if (!(await saveDraft(m.id, user_id, m.date, m.time, m.items))) {
+      await box.remove([`${user_id}/drafts/${m.id}.json`])
+      return false
+    }
+    const path = `${user_id}/${m.date}/${m.time.replace(':', '')}-${m.id.slice(0, 8)}.jpg`
+    const bytes = Uint8Array.from(atob(m.image), (c) => c.charCodeAt(0))
+    const up = await box.upload(path, bytes, { contentType: 'image/jpeg', upsert: true })
+    if (up.error) throw up.error
+    const row = await db.from('food_photos').upsert({ id: m.id, user_id, date: m.date, time: m.time, path }, { onConflict: 'id', ignoreDuplicates: true })
+    if (row.error) throw row.error
+    return true
   }
 
   const raw = await req.text()
@@ -75,6 +95,15 @@ Deno.serve(async (req) => {
   if (sig) {
     if (!(await fromWorker(sig, req.headers.get('x-worker-ts') ?? '', raw))) return json({ error: 'not_allowed' }, 401)
     const msg = JSON.parse(raw)
+    if (msg.meal) {
+      const m = msg.meal
+      if (!UUID.test(m.id) || !/^\d{4}-\d\d-\d\d$/.test(m.date) || !/^\d\d:\d\d$/.test(m.time) || !m.image || m.image.length > MAX_IMAGE_B64) return json({ error: 'bad_meal' }, 400)
+      try {
+        return json({ sent: await cameraMeal(m) })
+      } catch (e) {
+        return json({ error: String((e as Error).message ?? e) }, 502)
+      }
+    }
     if (msg.done) {
       if (!UUID.test(msg.done)) return json({ error: 'bad_id' }, 400)
       if (msg.log) {

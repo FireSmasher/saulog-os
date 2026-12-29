@@ -19,6 +19,7 @@ const from = (t) => {
   const q = {
     select: () => q, gte: () => q, order: () => q, limit: () => q,
     eq: (k, v) => (tests.push([k, v]), q),
+    upsert: async (r) => (tables[t].some((x) => x.id === r.id) || tables[t].push({ log_ids: [], ...r }), { error: null }),
     maybeSingle: async () => ({ data: run().data[0] ?? null, error: null }),
     then: (ok) => ok(run()),
   }
@@ -84,4 +85,27 @@ test('camera meal: a draft for his Yes, nothing logged, kept when saving fails',
   assert.deepEqual([...files.keys()], [`me/drafts/${id}.json`])
   assert.deepEqual(JSON.parse(files.get(`me/drafts/${id}.json`).d).map((r) => [r.date, r.time, r.kcal]), [['2026-12-29', '13:00', 260]])
   assert.equal(t.food_logs.length, 0)
+})
+
+test('camera photos: food is sent once as an open question, the rest never leaves the Mac', async () => {
+  const { look } = await import('./food-photos.mjs')
+  files.clear()
+  const t = globalThis.tables
+  t.food_photos.length = t.food_logs.length = 0
+  const items = [{ name: 'Rice', grams: 200, grams_said: false, kcal_100g: 130, protein_100g: 3, carb_100g: 28, fat_100g: 0.3 }]
+  const photo = (n, min, image) => ({ id: `${n}1111111-2222-4333-8444-555555555555`, ms: 1e12 + min * 60_000, date: '2026-12-29', time: '13:00', image })
+  const state = { seen: {}, lastFood: 0 }
+  const sent = []
+  const read = async ({ image }) => (image === btoa('food') ? items : [])
+  const send = async (m) => (sent.push(m), (await mac(m)).json())
+  for (const p of [photo(1, 0, btoa('selfie')), photo(2, 1, btoa('food')), photo(2, 1, btoa('food')), photo(3, 5, btoa('food')), photo(4, 60, btoa('food'))])
+    await look(p, state, read, send)
+  assert.deepEqual(sent.map((m) => m.meal.id[0]), ['2', '4'])
+  assert.deepEqual(t.food_photos.map((r) => [r.user_id, r.time, r.log_ids.length]), [['me', '13:00', 0], ['me', '13:00', 0]])
+  assert.equal(files.size, 4)
+  assert.equal(t.food_logs.length, 0)
+  const bad = photo(5, 200, btoa('food'))
+  await assert.rejects(look(bad, state, async () => { throw new Error('slow') }, send))
+  assert.equal(state.seen[bad.id], undefined)
+  assert.equal((await mac({ meal: { ...bad, date: '../x', items } })).status, 400)
 })

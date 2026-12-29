@@ -890,7 +890,9 @@ Edwin: "do it all for me". Deployed through the Supabase editor, JWT check on.
 - Each meal shows its photo large. Change (or Type it) opens the plate screen with the photo and the found foods; what he logs there replaces the draft, at the photo's own time.
 - Tap a food's calories to remove it. The + button keeps the older plate screen.
 - `supabase/functions/food-parse/bundled.ts` is the file to paste into Supabase (`npm run bundle` makes it).
-- NOT built: getting normal camera photos in by themselves. The Mac's Photos library is closed by the Marrow guard; opening any route is Edwin's decision.
+- Camera photos (Edwin, 29 Dec 2026: "Add the exception"): `scripts/food-photos/main.swift` (Mac app "Saulog Food Photos", launchd `com.edwinsaulog.food-photos`, hourly) reads photos taken in the last 24 h through Apple's own Photos permission and pipes them to `scripts/food-photos.mjs`. The local model looks at each one; only food photos are sent, as an open question in Kain. Nothing is written to disk, logs hold counts only. The Marrow guard is unchanged: Claude still may not open the Photos library.
+- Installed copies live in `~/Library/Application Support/saulog-food/`. After a change: copy the .mjs files, rebuild with swiftc, sign with `codesign -s -`; macOS then asks for Photos access again.
+- Not yet proven: a real phone photo, and that iPhone photos reach this Mac through iCloud.
 - NOT tested: a real photo from his phone.
 
 ## UPDATE 2026-12-29 (Sevro): meal photos are read by the Mac, free
