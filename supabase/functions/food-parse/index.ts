@@ -6,8 +6,8 @@
 // flags what he did not say (oil, sauce) as a guess. Model: Claude Sonnet 5.5 (his pick).
 //
 // Deploy: Supabase dashboard > Edge Functions > Deploy a new function > Via Editor, name
-// "food-parse", paste this file. Keep "Enforce JWT verification" ON (only his signed-in
-// app may call it). Secret: ANTHROPIC_API_KEY under Edge Functions > Secrets.
+// "food-parse", paste this file. Keep "Enforce JWT verification" ON. Secrets under Edge
+// Functions > Secrets: ANTHROPIC_API_KEY, FOOD_PARSE_USERS (user ids that may call it).
 import Anthropic from 'npm:@anthropic-ai/sdk@1.3.0'
 
 const MODEL = 'claude-sonnet-5-5'
@@ -71,6 +71,14 @@ function json(body: unknown, status = 200) {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405)
+
+  // The JWT switch lets the public app key through, so the caller is checked here.
+  const who = await fetch(`${Deno.env.get('SUPABASE_URL')}/auth/v1/user`, {
+    headers: { Authorization: req.headers.get('Authorization') ?? '', apikey: req.headers.get('apikey') ?? '' },
+  })
+  const userId = who.ok ? (await who.json()).id : ''
+  const allowed = (Deno.env.get('FOOD_PARSE_USERS') ?? '').split(',').map((x) => x.trim())
+  if (!userId || !allowed.includes(userId)) return json({ error: 'not_allowed' }, 401)
 
   const apiKey = Deno.env.get('ANTHROPIC_API_KEY')
   if (!apiKey) return json({ error: 'no_key', message: 'ANTHROPIC_API_KEY is not set in Supabase secrets.' }, 503)

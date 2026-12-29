@@ -874,3 +874,9 @@ Edwin: "Use January ones / make it live". Pushed to main together with the plans
 - Week 1 and 26 Jan are 2 sets: the note on the Today card says so, the tracker still shows the full number of sets.
 - Not changed: WORKOUT_GUIDE in the old app (`app.js`), function `widget` (not live, Edwin: "Later"). `nudge/bundled.ts` holds the new list too, but its behaviour is the same, so no new paste is needed.
 - 135 tests pass. Pictures: `design/2026-12-26-january-tracker/`. Backups: `*.bak-20261226-january`.
+
+### food-parse is live (29 Dec 2026)
+Edwin: "do it all for me". Deployed through the Supabase editor, JWT check on.
+- Found while testing: the JWT switch alone let the public app key call it. The function now asks Supabase who the caller is and only lets ids in the secret `FOOD_PARSE_USERS` through (set to Edwin). For a crew friend: add the id there, comma separated.
+- Tested live: no key 401, public key 401, app preflight 200. Tested with fake callers: only the listed id passes.
+- Waiting on Edwin: the secret `ANTHROPIC_API_KEY`. No real meal photo has gone through yet.
