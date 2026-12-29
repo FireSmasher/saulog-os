@@ -905,8 +905,11 @@ Edwin: "do it all for me". Deployed through the Supabase editor, JWT check on.
 - Test: `node --test scripts/food-parse.test.mjs`. Undo: deploy index.ts from commit d48b266 and `launchctl bootout gui/$(id -u)/com.edwinsaulog.food-worker`.
 - Still open: first real photo from his phone.
 
-## UPDATE 30 Dec 2026: the 168 answers are built, NOT live
+## UPDATE 30 Dec 2026: the 168 answers are LIVE
 - State, part by part: `~/Documents/Projects/DesignLab/_scratch/2026-12-29-saulog-os-build/ROUND2-PROGRESS.md`. Pictures: `~/Documents/Projects/DesignLab/gallery/saulog-os-build-2026-12-30/`.
-- Nothing is committed. To go live, all on Edwin's word: commit and push; run `supabase/private-photos-2026-12-29.sql`; deploy `food-parse`, `push-daily`, `nudge`, `widget` (each from its `bundled.ts` where there is one); update the running food worker.
-- After publishing he must paste the new `scriptable/streak-widget.js` into Scriptable (docs/widget-setup.md).
+- Pushed as `a650d01`. `supabase/private-photos-2026-12-29.sql` is run: only the 4 owner rules are left on the photos. `food-parse`, `nudge` and `widget` are deployed from their `bundled.ts`. The food worker on the Mac runs the new version (old copy: `food-worker.mjs.bak-2026-12-30` beside it).
+- Rest days: the January plan's rest days count only for the plan's owner (`hasPlan` in `next/src/lib/buhat.ts`), in the app, the alerts and the widget. A friend's streak needs a real log or their own rest day.
+- `push-daily` is NOT deployed, on purpose: `nudge` replaced it, no timer calls it, and running both would send alerts twice.
+- Edwin still has to paste the new `scriptable/streak-widget.js` into Scriptable (docs/widget-setup.md).
+- Not checked: his real iPhone; a fresh reviewer has not read the last 8 fixes or the rest day fix.
 - Not built: calorie goal wheel, leftovers photo, friends streak.
