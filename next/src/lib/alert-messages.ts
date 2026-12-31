@@ -1,7 +1,23 @@
 // What the alerts say. Per kind: begging, then offended and funny, then short and dry.
 // The place in a list is part of notification_events.template_id: only add at the end.
 // Title up to 40 characters, body up to 110, no em dashes, nothing about bodies or looks.
-export type Kind = 'meal' | 'gym' | 'last1' | 'last2' | 'freeze' | 'big' | 'week' | 'giveup'
+import type { Mood } from './mood.ts'
+
+export type Kind = 'meal' | 'gym' | 'last1' | 'last2' | 'nofood' | 'photo' | 'freeze' | 'big' | 'week' | 'giveup'
+// The iPhone shows two lines and the app picture, nothing else, so one sign in front of the title
+// is the whole design there. Other devices also show the face (a file in public/widget).
+export const LOOK: Record<Kind, [sign: string, face: Mood]> = {
+  meal: ['📸', 'wait'],
+  gym: ['💪', 'annoyed'],
+  last1: ['🔥', 'offended'],
+  last2: ['🚨', 'furious'],
+  nofood: ['🌙', 'offended'],
+  photo: ['🍣', 'wait'],
+  freeze: ['❄️', 'frozen'],
+  big: ['🏆', 'proud'],
+  week: ['🎞️', 'happy'],
+  giveup: ['👋', 'sleepy'],
+}
 type Line = [title: string, body: string]
 
 export const ALERTS: Record<Kind, Line[][]> = {
@@ -96,6 +112,24 @@ export const ALERTS: Record<Kind, Line[][]> = {
       ['Last call.', 'Then the flame goes out.'],
       ['Almost midnight.', '{streak} are waiting.'],
       ['Quick.', 'Anything you ate. Now.'],
+    ],
+  ],
+  // 23:00, nothing eaten today that I know of, and no streak to lose tonight.
+  nofood: [
+    [
+      ['No food at all today?', 'One hour left. Log one thing you ate, or show me a photo.'],
+      ['I have an empty plate for today', 'It is almost midnight. Tell me one thing you ate.'],
+      ['Before you sleep', 'I saw no food today. One photo or one line is enough.'],
+      ['Did we skip eating today?', 'I hope not. Log it now, the day closes at midnight.'],
+      ['My notebook is blank', 'An hour to go. What did you eat today?'],
+    ],
+  ],
+  // 22:00, his photo is there but he has not opened the app since.
+  photo: [
+    [
+      ['I have your photo', 'It is not in your day yet. Open me once and it counts.'],
+      ['Your plate is still waiting', 'You sent a photo. Open the app and I write it down.'],
+      ['One tap to finish today', 'Your photo is here. Open me and the day is safe.'],
     ],
   ],
   freeze: [

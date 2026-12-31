@@ -839,7 +839,7 @@ Deno.serve(async (req) => {
 	}
 	const since = addDays(now.date, -35);
 	const own = (table, columns) => db.from(table).select(columns).eq("user_id", userId);
-	const [food, workouts, activity, rest, foodRows, workoutRows, targets, photo] = await Promise.all([
+	const [food, workouts, activity, rest, foodRows, workoutRows, targets, photo, open] = await Promise.all([
 		dates("food_logs"),
 		dates("workout_logs"),
 		dates("activity_logs"),
@@ -847,7 +847,8 @@ Deno.serve(async (req) => {
 		own("food_logs", "date,time,kcal,protein").gte("date", addDays(now.date, -7)),
 		own("workout_logs", "id,date,time,split,exercise,sets").gte("date", since).order("date", { ascending: false }),
 		own("targets", "kcal,protein").maybeSingle(),
-		own("food_photos", "path").neq("log_ids", "{}").eq("date", now.date).order("time", { ascending: false }).limit(1).maybeSingle()
+		own("food_photos", "path").neq("log_ids", "{}").eq("date", now.date).order("time", { ascending: false }).limit(1).maybeSingle(),
+		own("food_photos", "id").eq("date", now.date).eq("log_ids", "{}").limit(1).maybeSingle()
 	]);
 	const path = photo.data?.path;
 	const link = path ? await db.storage.from("meal-photos").createSignedUrl(path, 3600) : null;
@@ -877,6 +878,7 @@ Deno.serve(async (req) => {
 			proteinTarget: Number(target?.protein) || 0
 		}),
 		photo: link?.data?.signedUrl ?? null,
+		photoIn: !!open.data,
 		updatedAt: (/* @__PURE__ */ new Date()).toISOString()
 	};
 	return new Response(JSON.stringify(body), {

@@ -1,16 +1,21 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { rememberedEmail, saveGoal, supabase } from './lib/supabase'
-import { clearCache, deleteLog, deleteLogs, loadKain, logAgain, markRestDay, readCache, writeCache } from './lib/food'
-import { confirmSnap, dropSnap, logsBetween, mealPhotos, openSnaps, saveMeal, snapMeal, unsendSnap } from './lib/capture'
+import { myId, rememberedEmail, saveGoal, supabase } from './lib/supabase'
+import { clearCache, foodDb, inHistory, loadKain, markRestDay, readCache, usualRow, writeCache, type KainData } from './lib/food'
+import { confirmSnap, dropSnap, logsBetween, mealPhotos, openSnaps, saveThumb, snapMeal } from './lib/capture'
+import { createFoodQueue } from './lib/food-queue'
+import { createPhotoQueue, hasUnsent, phoneDisk } from './lib/photo-queue'
+import { toRow } from './lib/plate'
 import { orReload } from './lib/fresh'
 import { TabBar, type Tab } from './components/TabBar'
-import { hasUnsent, Kain, type KainApi, type ToastAction } from './components/Kain'
+import { Kain, type KainApi, type ToastAction } from './components/Kain'
 import type { BuhatApi } from './components/Buhat'
 // Buhat (and its body map) loads when the tab is first opened.
 const Buhat = lazy(() => orReload(() => import('./components/Buhat'), hasUnsent).then((m) => ({ default: m.Buhat })))
 import { CheckIcon } from './components/Icons'
+import { NoInternet } from './components/NoInternet'
 import { Settings } from './components/Settings'
+import { opening, openingReady } from './lib/opening'
 import { workoutRunning } from './lib/workout-running'
 import { Weight, type WeightApi } from './components/Weight'
 import { loadWeights, saveWeight } from './lib/weight-sync'
@@ -24,6 +29,10 @@ import { keepTimeZone } from './lib/push'
 const DEMO = import.meta.env.DEV && new URLSearchParams(location.search).has('demo')
 
 const kept = () => storedSession<Session>(localStorage)
+
+// `navigator.onLine` also says yes on a wifi without internet, so ask for a real file. The service
+// worker answers from the phone for files it knows, never for this one.
+const reachable = () => fetch(`./manifest.webmanifest?now=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false)
 
 function Header({ title }: { title: string }) {
   return (
@@ -76,42 +85,79 @@ function SignIn() {
   )
 }
 
-function useLiveApi(userId: string | undefined): KainApi | null {
-  return useMemo(
-    () =>
-      userId
-        ? {
-            load: loadKain,
-            logAgain,
-            deleteLog,
-            readCache: () => readCache(userId),
-            writeCache: (d) => writeCache(userId, d),
-            saveMeal,
-            snaps: { send: snapMeal, unsend: unsendSnap, open: openSnaps, yes: confirmSnap, no: dropSnap, kept: mealPhotos },
-            logsBetween,
-            deleteLogs,
-            markRestDay,
-            saveGoal,
-          }
-        : null,
-    [userId],
-  )
+// His food as the food page and the gym page read it, with what still waits on the phone in it.
+function useFood(userId: string | undefined) {
+  return useMemo(() => {
+    if (!userId) return null
+    const queue = createFoodQueue(userId, foodDb(userId), localStorage)
+    const photos = createPhotoQueue(phoneDisk(userId), async (file, date, time, id) => {
+      if ((await myId()) !== userId) throw new Error('Another account')
+      return snapMeal(file, date, time, id)
+    })
+    // The pictures of meals he typed or said wait the same way.
+    const thumbs = createPhotoQueue(phoneDisk(`${userId}:thumbs`), async (...photo) => {
+      if ((await myId()) !== userId) throw new Error('Another account')
+      return saveThumb(...photo)
+    })
+    const withWaiting = (d: KainData, over: typeof queue.over): KainData => ({ ...d, history: inHistory(over(d.history), d.today) })
+    return {
+      queue,
+      photos,
+      thumbs,
+      load: (today: string) => queue.load(() => loadKain(today), withWaiting),
+      readCache: () => {
+        const d = readCache(userId)
+        return d && withWaiting(d, queue.over)
+      },
+      writeCache: (d: KainData) => writeCache(userId, d),
+    }
+  }, [userId])
+}
+type Food = ReturnType<typeof useFood>
+
+function useLiveApi(food: Food): KainApi | null {
+  return useMemo(() => {
+    if (!food) return null
+    const { queue, photos, thumbs, load, readCache, writeCache } = food
+    return {
+      load,
+      readCache,
+      writeCache,
+      photos,
+      waiting: { get: queue.waiting, subscribe: queue.subscribe },
+      logAgain: async (template, today, id, time) => (await queue.put([usualRow(template, today, id, time)]))[0],
+      saveMeal: async (items, date, time, photo) => {
+        const rows = await queue.put(items.map((i) => toRow(i, date, time)))
+        if (photo) void thumbs.add(new File([photo.thumb], 'meal.jpg', { type: 'image/jpeg' }), date, time, rows.map((r) => r.id))
+        return rows
+      },
+      deleteLogs: (ids, pics) => {
+        for (const t of thumbs.get()) if (t.logIds?.every((id) => ids.includes(id))) thumbs.forget(t.id)
+        return queue.del(ids, pics)
+      },
+      unsend: queue.unsend,
+      snaps: { open: openSnaps, yes: confirmSnap, no: dropSnap, kept: mealPhotos },
+      logsBetween: (from, to) => queue.load(() => logsBetween(from, to), (rows, over) => over(rows).filter((r) => r.date >= from && r.date <= to)),
+      markRestDay,
+      saveGoal,
+    }
+  }, [food])
 }
 
-function useBuhatApi(userId: string | undefined): BuhatApi | null {
+function useBuhatApi(userId: string | undefined, food: Food): BuhatApi | null {
   return useMemo(
     () =>
-      userId
+      userId && food
         ? {
             uid: userId,
             sets: createSetQueue(userId, setDb(userId), localStorage),
             saveSession: (s) => saveSession(userId, s),
-            readKain: () => readCache(userId),
-            writeKain: (d) => writeCache(userId, d),
-            loadKain,
+            readKain: food.readCache,
+            writeKain: food.writeCache,
+            loadKain: food.load,
           }
         : null,
-    [userId],
+    [userId, food],
   )
 }
 
@@ -155,8 +201,9 @@ export default function App() {
   const camera = useRef<HTMLInputElement>(null)
   const toastTimer = useRef<number | undefined>(undefined)
   const userId = useUserId(session)
-  const liveApi = useLiveApi(userId)
-  const liveBuhat = useBuhatApi(userId)
+  const food = useFood(userId)
+  const liveApi = useLiveApi(food)
+  const liveBuhat = useBuhatApi(userId, food)
   const weightApi = useWeightApi(userId)
 
   useEffect(() => {
@@ -188,21 +235,27 @@ export default function App() {
     return () => navigator.serviceWorker?.removeEventListener('message', open)
   }, [])
 
-  // Sets waiting on the phone go up from any tab: on opening, on unlock, back online, every 30 s.
+  // Sets, food and photos waiting on the phone go up from any tab: on opening, on unlock, back
+  // online, every 30 s.
   useEffect(() => {
-    if (!liveBuhat) return
-    const send = () => void liveBuhat.sets.send()
+    if (!liveBuhat || !food) return
+    const send = (soon = false) => {
+      void liveBuhat.sets.send()
+      void food.queue.send()
+      for (const q of [food.photos, food.thumbs]) void q.restore().then(() => q.sendAll(soon))
+    }
+    const online = () => send(true)
     const onVisible = () => document.visibilityState === 'visible' && send()
     send()
     const t = window.setInterval(send, 30_000)
-    window.addEventListener('online', send)
+    window.addEventListener('online', online)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       window.clearInterval(t)
-      window.removeEventListener('online', send)
+      window.removeEventListener('online', online)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [liveBuhat])
+  }, [liveBuhat, food])
 
   // On opening and on every return to the app: he may have landed in another time zone.
   useEffect(() => {
@@ -212,6 +265,35 @@ export default function App() {
     document.addEventListener('visibilitychange', keep)
     return () => document.removeEventListener('visibilitychange', keep)
   }, [userId])
+
+  // The gym and the sign-in have nothing to load; the food page says itself when it is there.
+  useEffect(() => {
+    if (tab !== 'kain' || session === null) openingReady()
+  }, [tab, session])
+
+  // Opened without internet: he gets a page that says so and what still works. Not while he trains.
+  const isOpening = useSyncExternalStore(opening.subscribe, opening.get)
+  const [noNet, setNoNet] = useState(() => (!navigator.onLine && !workoutRunning()) || (DEMO && location.search.includes('offline')))
+  // Wifi without internet: only while the loading page is up, never over a page he is reading.
+  useEffect(() => {
+    if (!DEMO && !workoutRunning()) void reachable().then((ok) => !ok && opening.get() && setNoNet(true))
+  }, [])
+  const back = async () => {
+    if (await reachable()) {
+      setNoNet(false)
+      setTapped((n) => n + 1) // the food page loads again
+    }
+  }
+  useEffect(() => {
+    if (!noNet) return
+    const online = () => void back()
+    window.addEventListener('online', online)
+    const t = DEMO ? 0 : window.setInterval(online, 15_000) // the phone does not always say it is back
+    return () => {
+      window.clearInterval(t)
+      window.removeEventListener('online', online)
+    }
+  }, [noNet])
 
   function showToast(text: string, action?: ToastAction) {
     setToast({ text, action })
@@ -295,6 +377,15 @@ export default function App() {
         </div>
       )}
       <TabBar tab={tab} onTab={setTab} onPhoto={onPhoto} camera={camera} />
+      {noNet && !isOpening && (
+        <NoInternet
+          signedIn={!!api}
+          saved={!!api?.readCache()}
+          waiting={(food?.queue.waiting() ?? 0) + (food?.photos.get().length ?? 0) + (liveBuhat?.sets.waiting() ?? 0)}
+          onGo={() => setNoNet(false)}
+          onRetry={back}
+        />
+      )}
     </>
   )
 }

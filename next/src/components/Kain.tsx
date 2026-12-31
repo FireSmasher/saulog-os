@@ -25,7 +25,9 @@ import { JustLogged } from './Rewards'
 import { BigDay, DayMoment, flameClass, StreakPage } from './Streak'
 import { HoldButton, Count, MoodPic, SaveLabel, tickTime, Wheel, type Saving } from './Moves'
 import { itemFromRow, remembered, toRow, type DraftRow, type MealRow, type PlateItem } from '../lib/plate'
-import type { confirmSnap, dropSnap, KeptPhoto, logsBetween, mealPhotos, openSnaps, saveMeal, Snap, snapMeal, unsendSnap } from '../lib/capture'
+import type { confirmSnap, dropSnap, KeptPhoto, logsBetween, mealPhotos, openSnaps, SaveMeal, Snap } from '../lib/capture'
+import { openingReady } from '../lib/opening'
+import { hasUnsent, type PhotoQueue, type Unsent } from '../lib/photo-queue'
 import { loadStill, orReload } from '../lib/fresh'
 import { shared } from '../lib/shared'
 import { saveAllOnce, saveOnce } from '../lib/save-once'
@@ -45,14 +47,17 @@ import { AskAlerts } from './Reminder'
 export type KainApi = {
   load: (today: string) => Promise<KainData>
   logAgain: (template: FoodLog, today: string, id: string, time?: string) => Promise<FoodLog>
-  deleteLog: (id: string) => Promise<void>
   readCache: () => KainData | null
   writeCache: (data: KainData) => void
-  saveMeal: typeof saveMeal
+  // Log, edit and delete are done once they are on the phone; `waiting` counts what a try left behind.
+  saveMeal: SaveMeal
+  waiting: { get: () => number; subscribe: (f: () => void) => () => void }
+  photos: PhotoQueue
+  unsend: (s: { id: string; date: string; time: string }) => Promise<void>
   // Take a photo: it logs itself once the foods are read. Photos his Mac found wait for a Yes.
-  snaps: { send: typeof snapMeal; unsend: typeof unsendSnap; open: typeof openSnaps; yes: typeof confirmSnap; no: typeof dropSnap; kept: typeof mealPhotos }
+  snaps: { open: typeof openSnaps; yes: typeof confirmSnap; no: typeof dropSnap; kept: typeof mealPhotos }
   logsBetween: typeof logsBetween
-  deleteLogs: (ids: string[]) => Promise<void>
+  deleteLogs: (ids: string[], pics?: { id: string; path: string }[]) => Promise<void>
   markRestDay: (date: string) => Promise<void>
   saveGoal: (kcal: number) => Promise<void>
 }
@@ -104,13 +109,6 @@ type Sheet =
   | { kind: 'milestone'; days: number; freezeEarned: boolean }
   | null
 
-// The meal he has open: logged rows, or a photo that is not logged yet.
-// Photos on their way. Outside the page, so a look at the gym does not lose one.
-type Unsent = { id: string; uid: string; file: File; photo: string; date: string; time: string; failed?: boolean }
-const unsent = shared<Unsent[]>([])
-const mine = (l: Unsent[]) => l.filter((u) => u.uid === storedUser(localStorage)) // another person can sign in on this phone
-export const hasUnsent = () => mine(unsent.get()).length > 0
-
 // Counts the saves, so a load that started before one goes again. Outside the page: a food he
 // logged just before a look at the gym lands when the page is a new one.
 const changes = shared(0)
@@ -120,6 +118,7 @@ const deleted = shared<ReadonlySet<string>>(new Set())
 const hide = (ids: string[]) => deleted.set(new Set([...deleted.get(), ...ids]))
 const unhide = (ids: string[]) => deleted.set(new Set([...deleted.get()].filter((x) => !ids.includes(x))))
 
+// The meal he has open: logged rows, or a photo that is not logged yet.
 type Open = { rows: MealRow[]; logs?: FoodLog[]; snap?: Snap; pic?: Pick<KeptPhoto, 'photo'> & Partial<KeptPhoto>; date: string; time: string; pick?: string }
 
 export type ToastAction = { label: string; run: () => void }
@@ -155,14 +154,18 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   const gone = useSyncExternalStore(deleted.subscribe, deleted.get)
   const [pull, setPull] = useState(0)
   const [edits, setEdits] = useState(0) // the month page loads again after a change
-  const allSending = useSyncExternalStore(unsent.subscribe, unsent.get)
-  const sending = useMemo(() => mine(allSending), [allSending])
+  const sending = useSyncExternalStore(api.photos.subscribe, api.photos.get)
+  const unsaved = useSyncExternalStore(api.waiting.subscribe, api.waiting.get)
   const own = useRef(false) // this page made the change, so it shows it already
   const changed = () => {
     own.current = true
     changes.set(changes.get() + 1)
     own.current = false
   }
+  // The loading page goes once there is a day, or the word that there is none.
+  useEffect(() => {
+    if (data || error) openingReady()
+  }, [data, error])
   const loading = useRef(false)
   const lastLoad = useRef(0)
   const settled = useRef(new Set<string>()) // photos answered here: a late reply must not bring them back
@@ -178,7 +181,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     taken.current = shot
     onShot()
     setMonth(false)
-    void snap(shot)
+    snap(shot)
   }, [shot]) // eslint-disable-line
 
   // Rows he saved again replace the old ones. Older days live in the month page only.
@@ -226,39 +229,23 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   }
 
   // The photo goes off and the screen is free: the meal is logged the next time he opens the app.
-  async function snap(file: File, again?: Unsent) {
+  function snap(file: File) {
     setCapture(null)
-    const s: Unsent = again ?? { id: crypto.randomUUID(), uid: storedUser(localStorage), file, photo: URL.createObjectURL(file), date: localDate(), time: localTime() }
-    unsent.set([...unsent.get().filter((x) => x.file !== file), { ...s, failed: false }])
-    try {
-      await api.snaps.send(file, s.date, s.time, s.id)
-      forget(s)
-    } catch {
-      // It stays on the page until it is sent or he removes it.
-      unsent.set(unsent.get().map((x) => (x.file === file ? { ...x, failed: true } : x)))
-    }
+    void api.photos.add(file, localDate(), localTime())
   }
 
-  function forget(s: Unsent) {
-    unsent.set(unsent.get().filter((x) => x.file !== s.file))
-    URL.revokeObjectURL(s.photo)
-  }
-
-  async function unsend(s: Unsent) {
+  // A part of it may have arrived, so the server hears of it too.
+  function unsend(s: Unsent) {
+    if (api.photos.busy(s.id)) return // it just started again
     settled.current.add(s.id)
-    try {
-      await api.snaps.unsend(s.id, s.date, s.time)
-      forget(s)
-    } catch {
-      settled.current.delete(s.id)
-      onToast('Not removed. Check your internet.')
-    }
+    api.photos.forget(s.id)
+    void api.unsend({ id: s.id, date: s.date, time: s.time }).catch(() => {})
   }
 
   const showSnaps = (l: Snap[]) => {
     setSnaps(l.filter((s) => !settled.current.has(s.id)))
     // It said not sent, but it arrived and is read.
-    for (const u of mine(unsent.get())) if (u.failed && l.some((s) => s.id === u.id && s.rows)) forget(u)
+    for (const u of api.photos.get()) if (u.failed && l.some((s) => s.id === u.id && s.rows)) api.photos.forget(u.id)
   }
 
   const keepPhoto = (s: Snap, rows: FoodLog[]) =>
@@ -289,7 +276,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   useEffect(() => {
     if (!data) return
     for (const s of snaps) {
-      if (!s.own || !s.rows?.length || settled.current.has(s.id) || unsent.get().some((u) => u.id === s.id)) continue
+      if (!s.own || !s.rows?.length || settled.current.has(s.id) || api.photos.get().some((u) => u.id === s.id)) continue
       const rows = remembered(s.rows, data.history)
       const known = rows.some((x, i) => x.grams !== s.rows![i].grams)
       void settle(s, rows).then((ok) => {
@@ -300,7 +287,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
         else if (plus) onToast(`${mealName(s.time)} logged${plus}`)
       })
     }
-  }, [snaps, data]) // eslint-disable-line
+  }, [snaps, data, sending]) // eslint-disable-line
 
   async function answer(s: Snap, yes: boolean): Promise<boolean> {
     const ok = await settle(s, yes ? s.rows : null)
@@ -362,11 +349,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     setDay(null)
     hide(ids)
     const t = window.setTimeout(() => {
-      void undoRows(logs).then((ok) => {
-        if (!ok) return
-        setKept((k) => k.filter((p) => !pics.includes(p)))
-        for (const { id, path } of pics) if (path) void api.snaps.no({ id, path }).catch(() => {})
-      })
+      void undoRows(logs, pics.filter((p) => p.path)).then((ok) => ok && setKept((k) => k.filter((p) => !pics.includes(p))))
     }, 5000)
     onToast(`${mealName(logs[0].time)} deleted`, {
       label: 'Undo',
@@ -403,14 +386,14 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     setData((d) => d && without(d))
   }
 
-  async function undoRows(rows: FoodLog[]): Promise<boolean> {
+  async function undoRows(rows: FoodLog[], pics: KeptPhoto[] = []): Promise<boolean> {
     window.clearTimeout(proteinTimer.current)
     const ids = new Set(rows.map((r) => r.id))
     takeOut(ids)
     setAfterSheet(null)
     setEdits((n) => n + 1)
     try {
-      await api.deleteLogs([...ids])
+      await api.deleteLogs([...ids], pics.map(({ id, path }) => ({ id, path })))
       changed()
       return true
     } catch {
@@ -471,7 +454,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
       lastLoad.current = Date.now()
       setError('')
       api.writeCache(fresh)
-      showSnaps(await api.snaps.open())
+      await api.snaps.open().then(showSnaps, () => {}) // the day is there, so this is not "no internet"
       void api.snaps.kept(addDays(localDate(), -6), localDate()).then(setKept, () => {}) // no pictures is fine
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -501,6 +484,18 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
       window.clearInterval(tick)
     }
   }, [refresh])
+
+  // It says "no internet": look again on its own, so the words go when the internet is back.
+  useEffect(() => {
+    if (!error) return
+    const look = () => void (document.visibilityState === 'visible' && refresh())
+    const t = window.setInterval(look, 15_000)
+    window.addEventListener('online', look)
+    return () => {
+      window.clearInterval(t)
+      window.removeEventListener('online', look)
+    }
+  }, [error, refresh])
 
   // Pull down at the top: the flame stretches, let go and it jumps while the day loads again.
   const free = goal === null && !open && !checking && !capture && !sheet && !day && !month
@@ -838,6 +833,11 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
         )}
       </dl>
 
+      {unsaved > 0 && (
+        <p className="small muted offline-note" role="status">
+          {unsaved} {unsaved === 1 ? 'change waits' : 'changes wait'} on this phone. {unsaved === 1 ? 'It sends itself' : 'They send themselves'} when you have internet.
+        </p>
+      )}
       {error && <p className="small muted offline-note">No internet. This is your last saved day.{' '}
         <button className="link-btn" onClick={() => void refresh()}>
           Try again
@@ -869,13 +869,16 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
                 <h2 className="card-title">
                   {mealName(s.time)}, {s.time}
                 </h2>
-                <p className="muted">{s.failed ? 'Not sent. Check your internet and keep the app open.' : 'Sending your photo. Keep the app open.'}</p>
+                <p className="muted">
+                  {s.failed ? 'Not sent yet. It sends itself when you have internet.' : 'Sending your photo.'}
+                  {!s.stored && ' Keep the app open.'}
+                </p>
                 {s.failed && (
                   <div className="row">
-                    <button className="link-btn" onClick={() => void snap(s.file, s)}>
+                    <button className="link-btn" onClick={() => void api.photos.retry(s.id)}>
                       Try again
                     </button>
-                    <button className="link-btn" onClick={() => void unsend(s)}>
+                    <button className="link-btn" onClick={() => unsend(s)}>
                       Remove
                     </button>
                   </div>
@@ -1043,7 +1046,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
           mode={capture.mode}
           backdrop={kept[0]?.photo}
           initialFile={capture.file}
-          onSnap={(f) => void snap(f)}
+          onSnap={snap}
           snap={capture.snap}
           history={data.history}
           usual={view.usual}

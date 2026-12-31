@@ -863,6 +863,18 @@ function nextPush(state, now, pool, history, rng, userId) {
 	return null;
 }
 // src/lib/alert-messages.ts
+const LOOK = {
+	meal: ["📸", "wait"],
+	gym: ["💪", "annoyed"],
+	last1: ["🔥", "offended"],
+	last2: ["🚨", "furious"],
+	nofood: ["🌙", "offended"],
+	photo: ["🍣", "wait"],
+	freeze: ["❄️", "frozen"],
+	big: ["🏆", "proud"],
+	week: ["🎞️", "happy"],
+	giveup: ["👋", "sleepy"]
+};
 const ALERTS = {
 	meal: [
 		[
@@ -955,6 +967,18 @@ const ALERTS = {
 		["Almost midnight.", "{streak} are waiting."],
 		["Quick.", "Anything you ate. Now."]
 	]],
+	nofood: [[
+		["No food at all today?", "One hour left. Log one thing you ate, or show me a photo."],
+		["I have an empty plate for today", "It is almost midnight. Tell me one thing you ate."],
+		["Before you sleep", "I saw no food today. One photo or one line is enough."],
+		["Did we skip eating today?", "I hope not. Log it now, the day closes at midnight."],
+		["My notebook is blank", "An hour to go. What did you eat today?"]
+	]],
+	photo: [[
+		["I have your photo", "It is not in your day yet. Open me once and it counts."],
+		["Your plate is still waiting", "You sent a photo. Open the app and I write it down."],
+		["One tap to finish today", "Your photo is here. Open me and the day is safe."]
+	]],
 	freeze: [[
 		["A freeze saved you yesterday", "Your {streak} are safe. My feet are still cold."],
 		["I froze for you", "Yesterday was empty. Your {streak} live on. You owe me soup."],
@@ -981,6 +1005,12 @@ const ALERTS = {
 const ALERT_ID = "day.";
 const QUIET_UNTIL = 420;
 const LAST = [1320, 1425];
+const LATE = [
+	"last",
+	"nofood",
+	"photo"
+];
+const NO_FOOD = 1380;
 const GAP_MS = 36e5;
 function look(d, now) {
 	const { date, minute } = zoned(now, d.tz);
@@ -1000,7 +1030,7 @@ function look(d, now) {
 		gaveUp: ignored.some((s) => s.template_id.startsWith(`${ALERT_ID}giveup.`)),
 		ignoredDays: ignored.length ? daysBetween(zoned(first, d.tz).date, date) + 1 : 0,
 		n: today.length,
-		full: today.filter((s) => !s.template_id.startsWith(`${ALERT_ID}last`)).length >= 2,
+		full: today.filter((s) => !LATE.some((k) => s.template_id.startsWith(`${ALERT_ID}${k}`))).length >= 2,
 		tooSoon: sends.some((s) => now.getTime() - s.at < GAP_MS)
 	};
 }
@@ -1014,17 +1044,23 @@ function dailyAlert(d, now) {
 		return {
 			id: `${ALERT_ID}${kind}.${tone}.${i}`,
 			goal,
-			title: fill(lines[i][0]),
+			title: `${LOOK[kind][0]} ${fill(lines[i][0])}`,
 			body: fill(lines[i][1]),
-			url
+			url,
+			face: LOOK[kind][1],
+			late: LATE.some((k) => kind.startsWith(k))
 		};
 	};
 	const streak = { streak: d.streak === 1 ? "1 day" : `${d.streak} days` };
 	if (!d.counts && ignoredDays >= 5) return minute >= 720 ? say("giveup", "backoff") : null;
-	if (!d.counts && d.streak > 0) {
+	const ate = d.logs.some((l) => l.date === date && l.goal !== "workout" && l.goal !== "walk");
+	if (!d.counts && d.photo && (minute < LAST[1] || !d.streak)) {
+		if (minute >= LAST[0]) return sent("photo") ? null : say("photo", "streak_saver", {}, "./", 0);
+	} else if (!d.counts && d.streak > 0) {
 		if (minute >= LAST[1]) return sent("last2") ? null : say("last2", "streak_saver", streak);
 		if (minute >= LAST[0]) return sent("last1") ? null : say("last1", "streak_saver", streak);
 	}
+	if (minute >= NO_FOOD && !ate && !d.photo && !sent("last1") && !sent("nofood")) return say("nofood", "streak_saver", {}, "./", 0);
 	if (full || minute >= LAST[0]) return null;
 	if (d.frozeYesterday && minute >= 540 && minute < 720 && !sent("freeze")) return say("freeze", "streak_saver", streak);
 	if (d.bigDay && minute >= 1020 && !sent("big")) return say("big", "streak_saver", { big: String(d.bigDay) });
@@ -1603,6 +1639,8 @@ async function runUser(db, uid, subs, now, rng) {
 	} catch (e) {
 		console.error(`nudge: crew news for ${short(uid)} skipped: ${msg(e)}`);
 	}
+	const pics = await db.from("food_photos").select("id").eq("user_id", uid).eq("date", today).eq("log_ids", "{}").limit(1);
+	if (pics.error) console.warn(`nudge: food_photos unreadable: ${pics.error.message}`);
 	me.food.filter((r) => r.date === today).reduce((n, r) => n + r.kcal, 0);
 	const sends = events.map((e) => ({
 		sent_at: e.sent_at,
@@ -1616,6 +1654,7 @@ async function runUser(db, uid, subs, now, rng) {
 		tz,
 		logs,
 		pushUps,
+		photo: !!pics.data?.length,
 		resting: hasPlan(uid) && plannedRest(today) || me.rest.has(today),
 		workouts,
 		sends,
@@ -1665,6 +1704,7 @@ async function runUser(db, uid, subs, now, rng) {
 		title: send.title,
 		body: send.body,
 		url: alert?.url ?? "./",
+		icon: alert ? `./widget/${alert.face}.png` : void 0,
 		badge: day.counts ? 0 : 1,
 		event_id: eventId,
 		tag: `apoy-${templateId}`,
@@ -1680,7 +1720,7 @@ async function runUser(db, uid, subs, now, rng) {
 				auth: s.auth
 			}
 		}, payload, goal === "streak_saver" ? {
-			TTL: templateId.startsWith("day.last") ? LAST_TTL_S : PUSH_TTL_S,
+			TTL: alert?.late ? LAST_TTL_S : PUSH_TTL_S,
 			urgency: "high"
 		} : {
 			TTL: PUSH_TTL_S,

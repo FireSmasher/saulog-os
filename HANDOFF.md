@@ -957,5 +957,18 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 - `notSetUp`: only a missing table counts as empty. A network drop or a busy database stops the load, so the last good day and the streak stay.
 - Food page: photos on their way, deleted rows and the save counter live outside the page (`lib/shared.ts`), so a visit to the gym page loses nothing. An unsent photo belongs to the account that took it.
 - After a lost reply, "Copy to today" and Move write the same rows on the next tap (`lib/save-once.ts`).
-- Food is not queued without internet: it says "Not saved". An unsent photo is lost if the app is closed.
+- (Superseded by the next section: food and photos now wait on the phone.)
 - To test without internet: build, replace the Supabase address in `dist` with `http://127.0.0.1:9`, serve it, and check that no `supabase.co` address is left. Not tried on a real iPhone or in his signed-in app.
+
+## UPDATE 1 Jan 2027, food and photos wait on the phone, loading page, no-internet page, late alerts
+
+- Edwin: "Build it" (food and photos wait on the phone), then "add like a loading page at the start and make it entertaining, say if its no internet, add like a page. design widgets and notification alerts and add in sensitive alerts when its near midnight and there's still no picture or log".
+- `lib/food-queue.ts`: every food change is written on the phone first, then sent, in order. Row ids come from the phone, so sending twice changes nothing. A newer change takes away the older waiting save of the same food, so a refused food can still be corrected or deleted.
+- `lib/photo-queue.ts`: photos wait in IndexedDB (`saulog-next-photos`) per account. The picture of a typed or spoken meal waits the same way, under `<user id>:thumbs`.
+- They go up while the app is open (every 30 s, and when the internet is back). iOS does not send them while the app is closed, so a late alert can still come for food that only waits on the phone.
+- `lib/opening.ts` and `styles/opening.css`: the loading page. Reduce Motion gets a calm version. `components/NoInternet.tsx`: says what still works and how many things wait; it leaves by itself.
+- Alerts: 22:00 and 23:45 when a streak is at stake, 23:00 when no food and no photo came that day. A photo not yet logged gets its own words at 22:00, and the 23:45 one still comes. `food_photos` counts only while `log_ids` is empty.
+- An iPhone shows only the app picture, a title and a text for a web app alert. Nothing found that lets a Home Screen web app break through Focus by itself; Edwin can allow Saulog OS in the Focus settings.
+- Widget from 22:00: dark, one face, a clock to midnight. With a freeze held it says "A freeze goes in". `scriptable/streak-widget.js` changed, so Edwin must paste it into Scriptable again and keep his lines 1 and 2.
+- Known and left: two open tabs can send the same change twice (harmless, same ids); the widget clock may count past midnight if iOS refreshes late.
+- Tested on a pretend server without internet, not on his iPhone, his account or in the real Scriptable. The icon line of the service worker was not tested in a browser.

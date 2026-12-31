@@ -53,7 +53,7 @@ self.addEventListener('fetch', (event) => {
 })
 
 // ---------- Reminders (W7) ----------
-// The Edge Function nudge sends {title, body, url, event_id, tag, api, key}. Plain
+// The Edge Function nudge sends {title, body, url, icon, event_id, tag, api, key}. Plain
 // showNotification with no requireInteraction, so it still shows (quietly) under Focus and
 // Sleep. Tapping opens the app and, when it can, reports the tap (mark_push_opened RPC).
 self.addEventListener('push', (event) => {
@@ -67,7 +67,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: './icons/icon-192.png',
+      icon: /^\.\/widget\/[a-z]+\.png$/.test(data.icon) ? data.icon : './icons/icon-192.png',
       badge: './icons/icon-192.png',
       tag: typeof data.tag === 'string' && data.tag ? data.tag : 'saulog-daily',
       data: { url: data.url, eventId: data.event_id || null, api: data.api || null, key: data.key || null },

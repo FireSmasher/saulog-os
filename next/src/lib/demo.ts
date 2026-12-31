@@ -7,6 +7,7 @@ import type { KainData } from './food'
 import { itemFromRow, toRow } from './plate'
 import type { KeptPhoto } from './capture'
 import { summarise } from './rewards'
+import { createPhotoQueue, memoryDisk } from './photo-queue'
 import type { ActivityLog } from './types-social'
 
 const FOODS: Record<string, [number, number, number, number, number]> = {
@@ -66,16 +67,16 @@ function build(today: string): KainData {
 export const demoApi: KainApi = {
   load: async (today) => build(today || localDate()),
   logAgain: async (t, today, _id, time = localTime()) => ({ ...t, id: `demo-${n++}`, date: today, time }),
-  deleteLog: async () => {},
   deleteLogs: async () => {},
   markRestDay: async () => {},
   saveGoal: async () => {},
   saveMeal: async (items, date, time) => items.map((i) => toRow(i, date, time)),
   readCache: () => null,
   writeCache: () => {},
+  waiting: { get: () => 0, subscribe: () => () => {} },
+  photos: createPhotoQueue(memoryDisk(), () => new Promise((r) => setTimeout(r, 1500))),
+  unsend: async () => {},
   snaps: {
-    send: () => new Promise((r) => setTimeout(r, 1500)),
-    unsend: async () => {},
     // ?demo&day=new: what is waiting. Without it his dinner has just logged itself.
     open: async () => {
       const today = localDate()

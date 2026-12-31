@@ -1,0 +1,77 @@
+/* The loading page and the page without internet. The loading page shows before any script runs,
+   so it knows the dark colours itself. */
+#opening { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 24px; background: var(--field); color: var(--ink); text-align: center; }
+#opening p { margin: 0; min-height: 1.3em; font: var(--t-section); }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) #opening { background: #0f1314; color: #f1f4f5; }
+}
+.chase { position: relative; width: 280px; height: 220px; }
+.chase-sushi { position: absolute; left: 75px; bottom: -12px; width: 130px; height: 130px; }
+.chase-sushi img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.chase-sushi img + img { opacity: 0; }
+.chase-floor { position: absolute; left: 90px; bottom: 2px; width: 100px; height: 12px; border-radius: 50%; background: var(--ink); opacity: 0.08; }
+.chase-sticks { position: absolute; left: 50%; top: 0; width: 0; height: 0; opacity: 0; }
+.chase-sticks i { position: absolute; bottom: -128px; width: 9px; height: 190px; border-radius: 6px 6px 3px 3px; background: linear-gradient(#8a4b2a 0 62%, #c98d5f 62%); transform-origin: 50% 0; }
+.chase-sticks i:first-child { left: -36px; rotate: 8deg; }
+.chase-sticks i:last-child { left: 27px; rotate: -8deg; }
+
+@media (prefers-reduced-motion: no-preference) {
+  #opening { transition: opacity 0.24s ease-out; }
+  .chase-sushi { animation: chase-jump 3.2s 0.1s ease-in-out infinite; transform-origin: 50% 95%; }
+  .chase-sushi img { animation: chase-calm 3.2s 0.1s step-end infinite; }
+  .chase-sushi img + img { animation-name: chase-proud; }
+  .chase-floor { animation: chase-floor 3.2s 0.1s ease-in-out infinite; }
+  .chase-sticks { animation: chase-sticks 3.2s 0.1s ease-in-out infinite; }
+  .chase-sticks i:first-child { animation: chase-left 3.2s 0.1s ease-in-out infinite; }
+  .chase-sticks i:last-child { animation: chase-right 3.2s 0.1s ease-in-out infinite; }
+  .no-net .mood { animation: hop-in 0.5s var(--spring); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chase-sushi img { animation: chase-calm 4.8s step-end infinite; }
+  .chase-sushi img + img { animation-name: chase-proud; }
+}
+#opening.is-leaving { opacity: 0; pointer-events: none; }
+
+/* One round: they grab in the middle, he jumps left; they grab there, he jumps back. */
+@keyframes chase-jump {
+  0%, 12% { transform: translate(0, 0) scale(1, 1); }
+  18% { transform: translate(0, 0) scale(1.1, 0.86); }
+  26% { transform: translate(-40px, -46px) scale(0.94, 1.08) rotate(-9deg); }
+  35% { transform: translate(-74px, 0) scale(1.1, 0.88); }
+  40%, 62% { transform: translate(-74px, 0) scale(1, 1); }
+  68% { transform: translate(-74px, 0) scale(1.1, 0.86); }
+  76% { transform: translate(-34px, -46px) scale(0.94, 1.08) rotate(9deg); }
+  85% { transform: translate(0, 0) scale(1.1, 0.88); }
+  90%, 100% { transform: translate(0, 0) scale(1, 1); }
+}
+@keyframes chase-floor {
+  0%, 18% { transform: translate(0, 0); }
+  26% { transform: translate(-40px, 0) scale(0.6); }
+  35%, 68% { transform: translate(-74px, 0); }
+  76% { transform: translate(-34px, 0) scale(0.6); }
+  85%, 100% { transform: translate(0, 0); }
+}
+@keyframes chase-calm { 0% { opacity: 1; } 24% { opacity: 0; } 50% { opacity: 1; } 74% { opacity: 0; } }
+@keyframes chase-proud { 0% { opacity: 0; } 24% { opacity: 1; } 50% { opacity: 0; } 74% { opacity: 1; } }
+@keyframes chase-sticks {
+  0% { transform: translate(0, -120px); opacity: 0; }
+  8% { opacity: 1; }
+  20%, 32% { transform: translate(0, 0); opacity: 1; }
+  44% { transform: translate(0, -110px); opacity: 1; }
+  50% { transform: translate(-74px, -110px); opacity: 1; }
+  70%, 82% { transform: translate(-74px, 0); opacity: 1; }
+  92% { opacity: 1; }
+  100% { transform: translate(-74px, -120px); opacity: 0; }
+}
+@keyframes chase-left { 0%, 20%, 56%, 70%, 100% { rotate: 8deg; } 27%, 42%, 77%, 90% { rotate: -9deg; } }
+@keyframes chase-right { 0%, 20%, 56%, 70%, 100% { rotate: -8deg; } 27%, 42%, 77%, 90% { rotate: 9deg; } }
+
+/* No internet */
+.no-net { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; justify-content: center; gap: 16px; max-width: 430px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 20px) var(--pad-x) calc(env(safe-area-inset-bottom) + 24px); overflow-y: auto; background: var(--field); text-align: center; box-shadow: 0 0 0 100vmax var(--field); }
+.no-net-face { align-self: center; padding: 0; border: 0; background: none; }
+.no-net h1 { margin: 0; font: var(--t-title); letter-spacing: var(--t-title-track); }
+.no-net p { margin: 0; }
+.no-net ul { display: grid; gap: 14px; margin: 8px 0; padding: 20px; border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card); list-style: none; text-align: left; }
+.no-net li { display: flex; align-items: center; gap: 12px; }
+.no-net li svg { flex: none; width: 22px; height: 22px; }
+.no-net-line { min-height: 1.4em; }

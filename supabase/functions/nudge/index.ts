@@ -42,7 +42,7 @@ const SUBJECT = 'https://firesmasher.github.io/saulog-os/next/'
 const MAX_USERS = 50 // people per run
 const MAX_SUBS_PER_USER = 5 // phones per person
 const MAX_MATES = 20 // crew-mates read per person
-const MAX_PER_DAY = 4 // two a day plus the last chance pair (alerts.ts); this only stops a bug
+const MAX_PER_DAY = 4 // two a day plus the late ones (alerts.ts); this only stops a bug
 const RACE_GAP_MIN = 55 // re-checked right before sending, in case two runs overlap
 const STREAK_LOOKBACK_DAYS = 400 // dates only, so long streaks and milestones are right
 const EVENTS_DAYS = 30
@@ -300,6 +300,10 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
     console.error(`nudge: crew news for ${short(uid)} skipped: ${msg(e)}`)
   }
 
+  // A photo he sent today that is not logged yet.
+  const pics = await db.from('food_photos').select('id').eq('user_id', uid).eq('date', today).eq('log_ids', '{}').limit(1)
+  if (pics.error) console.warn(`nudge: food_photos unreadable: ${pics.error.message}`)
+
   const kcalToday = me.food.filter((r) => r.date === today).reduce((n, r) => n + r.kcal, 0)
   const sends: SentPush[] = events.map((e) => ({ sent_at: e.sent_at, goal: e.goal, template_id: e.template_id, friend_id: e.friend_id }))
   const streak = streakFor(uid, me, today, protein)
@@ -308,6 +312,7 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
     tz,
     logs,
     pushUps,
+    photo: !!pics.data?.length,
     resting: (hasPlan(uid) && plannedRest(today)) || me.rest.has(today),
     workouts,
     sends,
@@ -351,6 +356,7 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
     title: send.title,
     body: send.body,
     url: alert?.url ?? './',
+    icon: alert ? `./widget/${alert.face}.png` : undefined, // the iPhone always shows the app picture
     badge: day.counts ? 0 : 1, // the 1 on the app picture while today does not count yet
     event_id: eventId,
     tag: `apoy-${templateId}`, // its own tag: the same tag would replace the last one without a sound
@@ -361,7 +367,7 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
   let delivered = 0
   for (const s of subs.slice(0, MAX_SUBS_PER_USER)) {
     try {
-      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, goal === 'streak_saver' ? { TTL: templateId.startsWith('day.last') ? LAST_TTL_S : PUSH_TTL_S, urgency: 'high' } : { TTL: PUSH_TTL_S, urgency: 'normal' })
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, goal === 'streak_saver' ? { TTL: alert?.late ? LAST_TTL_S : PUSH_TTL_S, urgency: 'high' } : { TTL: PUSH_TTL_S, urgency: 'normal' })
       delivered++
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode

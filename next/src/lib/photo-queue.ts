@@ -1,0 +1,127 @@
+// Meal photos on their way. Each one is kept on the phone until it is sent, so closing the app or
+// having no internet loses nothing. Lives outside the page: a look at the gym does not stop it.
+import { shared } from './shared.ts'
+
+export type Unsent = { id: string; date: string; time: string; file: File; photo: string; stored: boolean; failed: boolean; logIds?: string[] }
+export type SavedPhoto = { id: string; date: string; time: string; type: string; bytes: ArrayBuffer; logIds?: string[] }
+export type PhotoDisk = { all: () => Promise<SavedPhoto[]>; put: (p: SavedPhoto) => Promise<void>; del: (id: string) => Promise<void> }
+export type SendPhoto = (file: File, date: string, time: string, id: string, logIds?: string[]) => Promise<void>
+const DISK_MS = 3000 // a phone that does not answer must not hold the photo back
+
+const all = new Set<{ get: () => Unsent[] }>()
+// True while a reload would lose a photo or cut one off.
+export const hasUnsent = () => [...all].some((q) => q.get().some((u) => !u.stored || !u.failed))
+
+export type PhotoQueue = ReturnType<typeof createPhotoQueue>
+export function createPhotoQueue(disk: PhotoDisk, send: SendPhoto, now: () => number = Date.now) {
+  const list = shared<Unsent[]>([])
+  all.add(list)
+  const busy = new Set<string>()
+  const gone = new Set<string>()
+  const wait = new Map<string, { tries: number; until: number }>()
+  const patch = (id: string, p: Partial<Unsent>) => list.set(list.get().map((u) => (u.id === id ? { ...u, ...p } : u)))
+
+  function forget(id: string) {
+    const u = list.get().find((x) => x.id === id)
+    gone.add(id)
+    list.set(list.get().filter((x) => x.id !== id))
+    if (u) URL.revokeObjectURL(u.photo)
+    void disk.del(id).catch(() => {})
+  }
+
+  async function go(id: string) {
+    const u = list.get().find((x) => x.id === id)
+    if (!u || busy.has(id)) return
+    busy.add(id)
+    patch(id, { failed: false })
+    try {
+      await send(u.file, u.date, u.time, id, u.logIds)
+      forget(id)
+    } catch {
+      const tries = (wait.get(id)?.tries ?? 0) + 1
+      wait.set(id, { tries, until: now() + Math.min(600_000, 15_000 * 2 ** tries) })
+      patch(id, { failed: true })
+    } finally {
+      busy.delete(id)
+    }
+  }
+
+  async function add(file: File, date: string, time: string, logIds?: string[]) {
+    const id = crypto.randomUUID()
+    list.set([...list.get(), { id, date, time, file, photo: URL.createObjectURL(file), stored: false, failed: false, logIds }])
+    // The phone is full: it still goes off now, and the page says to keep the app open.
+    const stored = file
+      .arrayBuffer()
+      .then((bytes) => disk.put({ id, date, time, type: file.type, bytes, logIds }))
+      .then(
+        () => (gone.has(id) ? disk.del(id) : patch(id, { stored: true })),
+        () => {},
+      )
+      .catch(() => {})
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([stored, new Promise<void>((r) => (timer = setTimeout(r, DISK_MS)))])
+    clearTimeout(timer)
+    await go(id)
+  }
+
+  // `soon`: the internet is back or the app just opened. Else each photo waits longer after every try.
+  const sendAll = async (soon = false): Promise<void> => {
+    await Promise.all(list.get().filter((u) => u.failed && (soon || now() >= (wait.get(u.id)?.until ?? 0))).map((u) => go(u.id)))
+  }
+
+  let restored: Promise<void> | null = null
+  const restore = (): Promise<void> =>
+    (restored ??= disk.all().then(
+      (saved) => {
+        const known = new Set([...gone, ...list.get().map((u) => u.id)])
+        const back = saved
+          .filter((p) => !known.has(p.id))
+          .map((p): Unsent => {
+            const file = new File([p.bytes], 'meal.jpg', { type: p.type })
+            return { id: p.id, date: p.date, time: p.time, file, photo: URL.createObjectURL(file), stored: true, failed: true, logIds: p.logIds }
+          })
+        if (back.length) list.set([...back, ...list.get()])
+        return sendAll(true)
+      },
+      () => {
+        restored = null // the phone did not answer: the next look tries again
+      },
+    ))
+
+  return { get: list.get, subscribe: list.subscribe, add, retry: go, forget, restore, sendAll, busy: (id: string) => busy.has(id) }
+}
+
+export function memoryDisk(): PhotoDisk {
+  const m = new Map<string, SavedPhoto>()
+  return { all: async () => [...m.values()], put: async (p) => void m.set(p.id, p), del: async (id) => void m.delete(id) }
+}
+
+// IndexedDB, one entry per photo and account. The bytes are kept, not the File: iOS can drop the
+// file behind a camera picture.
+export function phoneDisk(uid: string): PhotoDisk {
+  const open = () =>
+    new Promise<IDBDatabase>((ok, no) => {
+      const r = indexedDB.open('saulog-next-photos', 1)
+      r.onupgradeneeded = () => r.result.createObjectStore('photos', { keyPath: 'id' })
+      r.onsuccess = () => ok(r.result)
+      r.onerror = () => no(r.error)
+    })
+  const run = async <T>(mode: IDBTransactionMode, ask: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
+    const db = await open()
+    try {
+      return await new Promise<T>((ok, no) => {
+        const t = db.transaction('photos', mode)
+        const r = ask(t.objectStore('photos'))
+        t.oncomplete = () => ok(r.result)
+        t.onerror = t.onabort = () => no(t.error)
+      })
+    } finally {
+      db.close()
+    }
+  }
+  return {
+    all: async () => (await run<(SavedPhoto & { uid: string })[]>('readonly', (s) => s.getAll())).filter((p) => p.uid === uid),
+    put: async (p) => void (await run('readwrite', (s) => s.put({ ...p, uid }))),
+    del: async (id) => void (await run('readwrite', (s) => s.delete(id))),
+  }
+}

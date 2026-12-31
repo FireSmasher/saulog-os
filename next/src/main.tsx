@@ -3,12 +3,15 @@ import { createRoot } from 'react-dom/client'
 import './styles/tokens.css'
 import './styles/base.css'
 import './styles/moves.css'
+import './styles/opening.css'
 import App from './App'
 import { startGestures } from './lib/gestures'
+import { startOpening } from './lib/opening'
 import { startTheme } from './lib/theme'
 
 startTheme()
 startGestures()
+startOpening()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

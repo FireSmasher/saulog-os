@@ -15,7 +15,7 @@ import {
   type Food,
   type PlateItem,
 } from '../lib/plate'
-import { askAi, loadLibrary, lookupBarcodeLive, preparePhoto, saveMeal, type Photo, type Snap } from '../lib/capture'
+import { askAi, loadLibrary, lookupBarcodeLive, preparePhoto, type Photo, type SaveMeal, type Snap } from '../lib/capture'
 import { BarcodeIcon, CameraIcon, CloseIcon, MicIcon, SearchIcon, TypeIcon } from './Icons'
 
 export type CaptureMode = 'photo' | 'voice' | 'scan' | 'search' | 'plate'
@@ -31,7 +31,7 @@ type Props = {
   onUsual: (u: Usual) => void
   onClose: () => void
   onLogged: (rows: FoodLog[]) => void
-  saveRows?: typeof saveMeal // demo mode swaps this out
+  saveRows: SaveMeal
 }
 
 // Web Speech API (Safari ships it as webkitSpeechRecognition).
@@ -107,7 +107,7 @@ function Grams({ value, onChange }: { value: number; onChange: (g: number) => vo
   )
 }
 
-export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, usual, onUsual, onClose, onLogged, saveRows = saveMeal }: Props) {
+export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, usual, onUsual, onClose, onLogged, saveRows }: Props) {
   const [library, setLibrary] = useState<Food[]>([])
   const mine = useMemo(() => foodsFromHistory(history), [history])
   const foods = useMemo(() => [...mine, ...library], [mine, library])

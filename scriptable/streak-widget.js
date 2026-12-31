@@ -16,6 +16,15 @@ const TRACK = two("#e4e8ea", "#343b40")
 const FLAME = two("#d9540a", "#ff8a3d")
 const ICE = two("#7cc8e0", "#5fb4cf")
 const GYM = two("#007a99", "#4cc4e6")
+// The background tells the day: warm once today counts, gold after a full week, cold after a freeze,
+// night when it is late and there is still nothing (Edwin, 1 Jan 2027).
+const SAFE = two("#fff4e8", "#241a12")
+const GOLD = two("#fff6d1", "#262009")
+const COLD = two("#eaf6fb", "#0f1c22")
+const NIGHT = new Color("#24101a")
+const NIGHT_SOFT = new Color("#e3c3cf")
+const NIGHT_FLAME = new Color("#ff9a52")
+const LATE_HOUR = 21
 
 // What each size shows (picture, number or words), as picked by Edwin on 29 Dec 2026.
 const LOOKS = {
@@ -42,7 +51,7 @@ async function load() {
     const { data, savedOn } = JSON.parse(Keychain.get(KEY))
     if (savedOn === new Date().toDateString()) return data
     // No internet since yesterday: nothing from today is known.
-    return { ...data, doneToday: false, gymDone: false, kcal: 0, protein: 0, meals: [], photo: null, moods: data.moodsOpen }
+    return { ...data, doneToday: false, gymDone: false, kcal: 0, protein: 0, meals: [], photo: null, photoIn: false, old: true, moods: data.moodsOpen }
   }
 }
 
@@ -236,6 +245,62 @@ async function cell(w, kind, d, look, width, height, mood) {
   if (kind !== "gym" && width > 100) text(bottom, kind === "streak" ? f.sub : "kcal", 14, SOFT).lineLimit = 1
 }
 
+// Late and nothing in: one face, one clock, one thing to do. Nothing else.
+function lateWords(d) {
+  if (d.old || new Date().getHours() < LATE_HOUR) return null
+  if (d.photoIn && !d.doneToday) return { face: "wait", top: "Your photo is in", sub: "Open me once" }
+  if (!d.doneToday && d.streak > 0) return { face: "furious", top: d.freezes > 0 ? "A freeze goes in" : "Streak of " + num(d.streak) + " ends in", sub: "One photo saves it" }
+  if (!d.meals.length && !d.photoIn) return { face: "offended", top: "No food today", sub: "One photo is enough" }
+  return null
+}
+
+function midnight() {
+  const m = new Date()
+  m.setHours(24, 0, 0, 0)
+  return m
+}
+
+function clock(at, size, color, middle) {
+  const t = at.addDate(midnight())
+  t.applyTimerStyle()
+  t.font = Font.boldSystemFont(size)
+  if (color) t.textColor = color
+  t.lineLimit = 1
+  t.minimumScaleFactor = 0.6
+  if (middle) t.centerAlignText()
+  else t.leftAlignText()
+}
+
+async function late(w, words, size, width, height) {
+  w.backgroundColor = NIGHT
+  w.url = APP_URL + "?go=food"
+  const face = await picture(words.face)
+  const line = (at, s, px, color, bold, middle) => {
+    const t = text(at, s, px, color, bold)
+    t.lineLimit = 1
+    if (middle) t.centerAlignText()
+  }
+  if (size === "medium") {
+    const s = row(w, 14)
+    if (face) image(s, face, height * 0.95, height * 0.95)
+    const c = col(s, 2)
+    line(c, words.top, 16, Color.white(), true)
+    clock(c, 42, NIGHT_FLAME)
+    line(c, words.sub, 14, NIGHT_SOFT)
+    return
+  }
+  const big = size === "large"
+  const top = row(w)
+  top.size = new Size(width, big ? 180 : 58)
+  top.addSpacer()
+  if (face) image(top, face, big ? 180 : 58, big ? 180 : 58)
+  top.addSpacer()
+  w.addSpacer(big ? 14 : 4)
+  line(w, words.top, big ? 22 : 14, Color.white(), true, true)
+  clock(w, big ? 60 : 28, NIGHT_FLAME, true)
+  line(w, words.sub, big ? 17 : 12, NIGHT_SOFT, false, true)
+}
+
 const TITLE = { week: "This week", "past meals": "Your meals", "past gym": "Your workouts", "past streak": "Streak" }
 
 async function past(w, kind, d, look, width, height, mood) {
@@ -335,6 +400,19 @@ async function past(w, kind, d, look, width, height, mood) {
 const ICON = { streak: "flame.fill", meals: "fork.knife", gym: "dumbbell.fill" }
 function lock(w, family, kinds, d, mood) {
   const kind = kinds[0]
+  const words = kind === "gym" || SINGLE.includes(kind) ? null : lateWords(d)
+  if (words && family === "accessoryInline") {
+    const s = w.addStack()
+    s.addImage(SFSymbol.named("moon.fill").image)
+    s.addText(words.top.replace(/ ends in$/, " at risk"))
+    return
+  }
+  if (words && family === "accessoryRectangular") {
+    text(w, words.top, 14, null, true).lineLimit = 1
+    clock(w, 24, null)
+    text(w, words.sub, 12).lineLimit = 1
+    return
+  }
   const all = kinds.length > 1 || (family === "accessoryInline" && !ICON[kind])
   if (family === "accessoryInline") {
     const left = Math.max(0, d.kcalTarget - d.kcal)
@@ -405,7 +483,7 @@ function kindsOf(words) {
 async function build(d, family, words) {
   const w = new ListWidget()
   w.url = APP_URL
-  w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000)
+  w.refreshAfterDate = new Date(Math.min(Date.now() + 15 * 60 * 1000, midnight().getTime() + 5000)) // the clock must not run on after midnight
   const onLock = family.startsWith("accessory")
   if (!d) {
     if (!onLock) w.backgroundColor = BG
@@ -418,13 +496,18 @@ async function build(d, family, words) {
     lock(w, family, kinds, d, mood)
     return w
   }
-  w.backgroundColor = BG
+  w.backgroundColor = mood === "frozen" ? COLD : !d.doneToday ? BG : d.gold ? GOLD : SAFE
   w.setPadding(14, 14, 14, 14)
   const size = LOOKS[family] ? family : "large"
   const [width, height] = SIZE[size]
   const looks = LOOKS[size]
   if (SINGLE.includes(kinds[0])) {
     await past(w, kinds[0], d, looks[kinds[0]], width, height, mood)
+    return w
+  }
+  const lateNow = kinds.length === 1 && kinds[0] === "gym" ? null : lateWords(d)
+  if (lateNow) {
+    await late(w, lateNow, size, width, height)
     return w
   }
   if (d.photo) d.photoImage = await new Request(d.photo).loadImage().catch(() => null)

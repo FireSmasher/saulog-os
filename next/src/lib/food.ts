@@ -7,6 +7,8 @@ import { bestCount, startsOn, type WorkoutRow } from './buhat'
 import { storedUser, userKey } from './user-store'
 import { COLUMNS, toLog } from './log-row'
 import { notSetUp } from './guard-fetch'
+import { dropSnap, unsendSnap } from './capture'
+import type { FoodDb, FoodRow } from './food-queue'
 
 export { COLUMNS, toLog }
 
@@ -122,45 +124,40 @@ export async function loadKain(today: string): Promise<KainData> {
   return { today, history, days, restDays, workoutDays: workouts.days, workoutBests: workouts.bests, activity, steps, targets, savedAt: Date.now() }
 }
 
-// One tap on a usual food: a copy of that exact past row, logged now. The id comes from the
-// phone (saveOnce), so sending it again writes the same row.
-export async function logAgain(template: FoodLog, today: string, id: string, time = localTime()): Promise<FoodLog> {
-  const { data, error } = await supabase
-    .from('food_logs')
-    .upsert({
-      id,
-      date: today,
-      time,
-      name: template.name,
-      grams: template.grams,
-      kcal: template.kcal,
-      protein: template.protein,
-      carb: template.carb,
-      fat: template.fat,
-      is_restaurant: template.is_restaurant,
-      item_type: template.item_type,
-      item_id: template.item_id,
-    }, { onConflict: 'id' })
-    .select(COLUMNS)
-    .single()
-  if (error) throw error
-  return toLog(data)
+// One tap on a usual food: a copy of that exact past row, logged now.
+export function usualRow({ notes: _, ...template }: FoodLog, today: string, id: string, time = localTime()): FoodRow {
+  return { ...template, id, date: today, time }
 }
+
+// What the food queue (food-queue.ts) sends with. Every call checks who is signed in: what one
+// account left on this phone never lands in the next one's food.
+export function foodDb(uid: string): FoodDb {
+  const mine = async () => {
+    if ((await myId()) !== uid) throw new Error('Another account')
+  }
+  return {
+    put: async (rows) => {
+      await mine()
+      const { error } = await supabase.from('food_logs').upsert(rows.map((r) => ({ ...r, user_id: uid })), { onConflict: 'id' })
+      if (error) throw error
+    },
+    del: async (ids) => {
+      await mine()
+      const { error } = await supabase.from('food_logs').delete().in('id', ids).eq('user_id', uid)
+      if (error) throw error
+    },
+    pic: async (p) => (await mine(), dropSnap(p)),
+    unsend: async (s) => (await mine(), unsendSnap(s.id, s.date, s.time)),
+  }
+}
+
+// The rows that belong in a load of `today`: what waits on the phone can be older.
+export const inHistory = (rows: FoodLog[], today: string) => rows.filter((r) => r.date >= addDays(today, -HISTORY_DAYS))
 
 // Workout days and best sets, from every strength row (old app and Buhat).
 async function loadWorkoutSummary(): Promise<{ days: string[]; bests: number }> {
   const rows = await loadWorkouts().catch(ifThere<WorkoutRow[]>([]))
   return { days: [...new Set(rows.filter((r) => r.sets.length).map((r) => r.date))], bests: bestCount(rows, startsOn(storedUser(localStorage))) }
-}
-
-export async function deleteLogs(ids: string[]): Promise<void> {
-  const { error } = await supabase.from('food_logs').delete().in('id', ids)
-  if (error) throw error
-}
-
-export async function deleteLog(id: string): Promise<void> {
-  const { error } = await supabase.from('food_logs').delete().eq('id', id)
-  if (error) throw error
 }
 
 // The last good load, shown at once on the next open while fresh data comes in.

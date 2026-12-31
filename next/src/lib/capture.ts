@@ -1,13 +1,12 @@
 // Network side of logging a meal: the food library file, live barcode lookup, the AI
 // draft (Edge Function food-parse), saving rows and the photo thumbnail.
 import { myId, supabase } from './supabase'
-import { toLog, COLUMNS } from './food'
+import { toLog, COLUMNS } from './log-row'
 import type { FoodLog } from './day'
 import {
   barcodeVariants,
   libraryFromRows,
   itemFromAi,
-  toRow,
   type AiItem,
   type DraftRow,
   type Food,
@@ -108,27 +107,15 @@ export async function askAi(foods: Food[], photo: Photo | null, transcript: stri
 
 // ---------- Save ----------
 
-export async function saveMeal(items: PlateItem[], date: string, time: string, photo: Photo | null): Promise<FoodLog[]> {
-  const { data, error } = await supabase.from('food_logs').upsert(items.map((i) => toRow(i, date, time)), { onConflict: 'id' }).select(COLUMNS)
-  if (error) throw error
-  const saved = (data ?? []).map(toLog)
-  if (photo) void saveThumb(photo, date, time, saved.map((s) => s.id))
-  return saved
-}
+export type SaveMeal = (items: PlateItem[], date: string, time: string, photo: Photo | null) => Promise<FoodLog[]>
 
-// Best effort: needs the meal-photos bucket and food_photos table from
-// supabase/next-setup.sql. Until those exist this quietly does nothing.
-async function saveThumb(photo: Photo, date: string, time: string, logIds: string[]) {
-  try {
-    const { data: u } = await supabase.auth.getUser()
-    if (!u.user) return
-    const path = `${u.user.id}/${date}/${time.replace(':', '')}-${Date.now().toString(36)}.jpg`
-    const up = await supabase.storage.from('meal-photos').upload(path, photo.thumb, { contentType: 'image/jpeg' })
-    if (up.error) return
-    await supabase.from('food_photos').insert({ date, time, path, log_ids: logIds })
-  } catch {
-    // not set up yet
-  }
+// The picture of a meal he typed or said. Throws until it is in; the same id again changes nothing.
+export async function saveThumb(file: File, date: string, time: string, id: string, logIds: string[] = []): Promise<void> {
+  const path = `${await myId()}/${date}/${time.replace(':', '')}-${id.slice(0, 8)}.jpg`
+  const up = await supabase.storage.from('meal-photos').upload(path, file, { contentType: 'image/jpeg' })
+  if (up.error && !/exists/i.test(up.error.message)) throw up.error
+  const row = await supabase.from('food_photos').upsert({ id, date, time, path, log_ids: logIds }, { onConflict: 'id', ignoreDuplicates: true })
+  if (row.error) throw row.error
 }
 
 // ---------- Snap and forget ----------
