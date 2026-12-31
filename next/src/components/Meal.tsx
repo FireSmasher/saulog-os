@@ -5,7 +5,7 @@ import { place } from '../lib/labels'
 import { foodsFromHistory, itemFromFood, itemFromRow, itemNumbers, part, plateTotals, search, type DraftRow, type Food, type MealRow, type PlateItem } from '../lib/plate'
 import { askLine } from '../lib/words'
 import { CheckIcon, ChevronRightIcon, CloseIcon, MicIcon, MinusIcon, PlusIcon } from './Icons'
-import { HoldButton, Ruler } from './Moves'
+import { HoldButton, Ruler, SaveLabel, tickTime, type Saving } from './Moves'
 
 export const shortName = (name: string) => name.split(',')[0]
 export const about = (i: Pick<PlateItem, 'grams' | 'gramsGuess'>) => `${i.gramsGuess ? 'about ' : ''}${gramsLabel(i.grams)}`
@@ -57,7 +57,7 @@ type MealViewProps = {
   pick?: string | null // opens with this food ready to change
   draft?: boolean // not logged yet
   history: FoodLog[]
-  onSave: (items: PlateItem[], removed: string[]) => Promise<void>
+  onSave: (items: PlateItem[], removed: string[]) => Promise<() => void> // what to do after the tick
   onDelete?: () => void
   onClose: () => void
 }
@@ -68,7 +68,7 @@ export function MealView({ title, photo, rows, pick, draft, history, onSave, onD
   const [finding, setFinding] = useState<string | null>(null) // key of the food to swap, or 'new'
   const [query, setQuery] = useState('')
   const [library, setLibrary] = useState<Food[]>([])
-  const [saving, setSaving] = useState(false)
+  const [saving, setSaving] = useState<Saving>(false)
   const [failed, setFailed] = useState(false)
   const foods = useMemo(() => [...foodsFromHistory(history), ...library], [history, library])
   const start = useRef(items)
@@ -113,10 +113,13 @@ export function MealView({ title, photo, rows, pick, draft, history, onSave, onD
   // Saving is his OK: every weight is his from here on.
   async function save() {
     if (!changed && !guess && !draft) return onClose()
-    setSaving(true)
+    setSaving('busy')
     setFailed(false)
     try {
-      await onSave(items.map((i) => ({ ...i, gramsGuess: false })), rows.map((r) => r.id).filter((id) => !items.some((i) => i.key === id)))
+      const close = await onSave(items.map((i) => ({ ...i, gramsGuess: false })), rows.map((r) => r.id).filter((id) => !items.some((i) => i.key === id)))
+      setSaving('done')
+      await tickTime()
+      close()
     } catch {
       setFailed(true)
       setSaving(false)
@@ -161,8 +164,8 @@ export function MealView({ title, photo, rows, pick, draft, history, onSave, onD
         {failed && <p role="alert">Not saved. Check your connection and tap again.</p>}
       </div>
       <div className="page-foot">
-        <button className="btn btn-tall" disabled={saving || !items.length} onClick={() => void save()}>
-          {!items.length ? 'Add a food first' : saving ? 'Saving' : draft ? `Log this ${name}` : changed ? 'Save' : guess ? 'OK, that is right' : 'Done'}
+        <button className="btn btn-tall" disabled={!!saving || !items.length} onClick={() => void save()}>
+          <SaveLabel saving={saving}>{!items.length ? 'Add a food first' : draft ? `Log this ${name}` : changed ? 'Save' : guess ? 'OK, that is right' : 'Done'}</SaveLabel>
         </button>
       </div>
       {items.filter((i) => i.key === picked && !finding).map((i) => (

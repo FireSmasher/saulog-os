@@ -81,7 +81,7 @@ function Slides({ label, auto, slides, last, onClose }: { label: string; auto?: 
         {end ? last : 'Next'}
       </button>
       {!end && (
-        <button className="link-btn" onClick={onClose}>
+        <button className="link-btn" data-back onClick={onClose}>
           Skip
         </button>
       )}

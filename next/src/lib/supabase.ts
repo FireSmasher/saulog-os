@@ -37,6 +37,13 @@ export async function loadTargets(): Promise<Targets | null> {
   return data ? { kcal: Number(data.kcal), protein: Number(data.protein) } : null
 }
 
+// His calorie goal, from the wheel. No row changed means it was not saved.
+export async function saveGoal(kcal: number): Promise<void> {
+  const { data, error } = await supabase.from('targets').update({ kcal, updated_at: new Date().toISOString() }).eq('user_id', await myId()).select('kcal')
+  if (error) throw error
+  if (!data.length) throw new Error('No goal to change')
+}
+
 // The signed-in user's id. Every read of a log table filters on it: once friends share a
 // crew, the database also returns their rows, and those must never mix into his own.
 export async function myId(): Promise<string> {

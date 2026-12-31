@@ -1,5 +1,5 @@
 // Edwin's round 2 answers that hold on every page: swipe from the left edge to go back, pull a
-// small page down to close it, light that spreads from the finger, tab bar that shrinks on scroll.
+// page down to close it, light that spreads from the finger, tab bar that shrinks on scroll.
 // It clicks the button that is already on the page, so no page needs its own code.
 const EDGE = 26
 const FAR = 80
@@ -11,6 +11,7 @@ export function startGestures() {
   let y = 0
   let back: HTMLElement | null = null
   let sheet: HTMLElement | null = null
+  let close: HTMLElement | null = null
 
   const last = (q: string) => [...document.querySelectorAll<HTMLElement>(q)].at(-1) ?? null
   addEventListener(
@@ -22,7 +23,14 @@ export function startGestures() {
       y = t.clientY
       back = x < EDGE ? last('[data-back]') : null
       sheet = back || el.closest('[data-pull="no"]') ? null : el.closest<HTMLElement>('.sheet')
-      if (sheet && sheet.scrollTop > 0) sheet = null
+      close = sheet && sheet.parentElement
+      if (!sheet && !back && !el.closest('[data-pull="no"], .sheet-backdrop')) {
+        // A full page closes with its own cross or arrow. One without it (rest, a big day) stays.
+        const page = el.closest<HTMLElement>('.page, .capture, .scanner')
+        close = page?.querySelector<HTMLElement>('[data-back]') ?? null
+        sheet = close && page
+      }
+      if ((el.closest('.sheet, .page, .capture-scroll')?.scrollTop ?? 0) > 0) sheet = null
     },
     { passive: true },
   )
@@ -30,7 +38,8 @@ export function startGestures() {
     'touchmove',
     (e) => {
       const dy = e.touches[0].clientY - y
-      if (sheet) sheet.style.transform = dy > 0 ? `translateY(${dy}px)` : ''
+      const dx = e.touches[0].clientX - x
+      if (sheet) sheet.style.transform = dy > Math.abs(dx) ? `translateY(${dy}px)` : ''
     },
     { passive: true },
   )
@@ -41,7 +50,7 @@ export function startGestures() {
     if (back && e.type === 'touchend' && dx > FAR && Math.abs(dy) < FAR) back.click()
     if (sheet) {
       sheet.style.transform = ''
-      if (e.type === 'touchend' && dy > FAR) (sheet.parentElement as HTMLElement).click()
+      if (e.type === 'touchend' && dy > FAR && dy > Math.abs(dx)) close?.click()
     }
     back = sheet = null
   }

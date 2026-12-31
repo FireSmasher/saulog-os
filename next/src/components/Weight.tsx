@@ -136,7 +136,7 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
               Cancel
             </button>
             <button className="btn" disabled={value === null} onClick={() => void save()}>
-              Save weight
+              {value === null ? 'Check the weight' : 'Save weight'}
             </button>
           </div>
         </div>

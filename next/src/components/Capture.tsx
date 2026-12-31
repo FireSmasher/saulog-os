@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import '../styles/capture.css'
+import { SaveLabel, tickTime, type Saving } from './Moves'
 import { localDate, localTime, fmt, gramsLabel, habits, SLOTS, slotOf, type FoodLog, type Usual } from '../lib/day'
 import {
   findBarcode,
@@ -122,7 +123,7 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
   const [replacing, setReplacing] = useState<string | null>(null)
   const [scanning, setScanning] = useState(mode === 'scan')
   const [when, setWhen] = useState<When>('now')
-  const [saving, setSaving] = useState(false)
+  const [saving, setSaving] = useState<Saving>(false)
   const [typing, setTyping] = useState(mode === 'voice' && !SpeechCtor)
 
   const fileRef = useRef<HTMLInputElement>(null)
@@ -296,9 +297,11 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
 
   async function log() {
     if (!items.length || blocked || saving) return
-    setSaving(true)
+    setSaving('busy')
     try {
       const rows = await saveRows(items, snap?.date ?? localDate(), snap?.time ?? timeFor(when), photo)
+      setSaving('done')
+      await tickTime()
       onLogged(rows)
     } catch {
       setStatus('Not saved. Check your connection and tap Log again.')
@@ -344,7 +347,7 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
         {snap && (
           <div className="hero">
             {snap.photo ? <img src={snap.photo} alt="Your meal" className="hero-photo" /> : <div className="hero-photo" />}
-            <button className="round-close" aria-label="Close" onClick={onClose}>
+            <button className="round-close" data-back aria-label="Close" onClick={onClose}>
               <CloseIcon />
             </button>
           </div>
@@ -354,7 +357,7 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
           {snap ? (
             items.length > 0 && <b className="plate-total">{fmt(total.kcal)} kcal</b>
           ) : (
-            <button className="icon-btn" aria-label="Close" onClick={onClose}>
+            <button className="icon-btn" data-back aria-label="Close" onClick={onClose}>
               <CloseIcon />
             </button>
           )}
@@ -380,6 +383,7 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
 
         <div className="capture-ways">
           <button
+            data-pull="no"
             className={listening ? 'btn btn-out capture-talk on' : 'btn btn-out capture-talk'}
             onPointerDown={(e) => {
               e.preventDefault()
@@ -494,12 +498,16 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
             ))}
           </div>
         )}
-        <button className="btn btn-tall" disabled={!items.length || blocked || saving || busy} onClick={log}>
-          {saving
-            ? 'Saving'
-            : snap
-              ? `Log this ${SLOTS.find((x) => x.id === slotOf(snap.time))!.label.toLowerCase()}`
-              : `Log ${items.length} ${items.length === 1 ? 'food' : 'foods'}, ${fmt(total.kcal)} kcal`}
+        <button className="btn btn-tall" disabled={!items.length || blocked || !!saving || busy} onClick={log}>
+          <SaveLabel saving={saving}>
+            {!items.length
+              ? 'Add a food first'
+              : blocked
+                ? 'Pick the food first'
+                : snap
+                  ? `Log this ${SLOTS.find((x) => x.id === slotOf(snap.time))!.label.toLowerCase()}`
+                  : `Log ${items.length} ${items.length === 1 ? 'food' : 'foods'}, ${fmt(total.kcal)} kcal`}
+          </SaveLabel>
         </button>
       </footer>}
 
@@ -556,7 +564,7 @@ function Scanner({ onCode, onClose }: { onCode: (code: string) => void; onClose:
     <div className="scanner" role="dialog" aria-label="Scan a barcode">
       <div className="scanner-top">
         <span>Point at the barcode</span>
-        <button className="icon-btn light" aria-label="Close scanner" onClick={onClose}>
+        <button className="icon-btn light" data-back aria-label="Close scanner" onClick={onClose}>
           <CloseIcon />
         </button>
       </div>

@@ -47,10 +47,9 @@ create table if not exists public.workout_logs (
 );
 
 -- Nippard -> Kain direction of the targets sync (added 2026-09-08). One row per user,
--- written ONLY by scripts/push-targets.py using the service_role key — there is
--- deliberately no insert/update/delete policy for `authenticated` below, so the app
--- itself can only ever read this table, never write it. That's the whole point: targets
--- flow from Nippard into the app, not the other way around.
+-- written by scripts/push-targets.py using the service_role key. Since 2026-12-30 the
+-- owner can also change kcal, and only kcal, with the calorie wheel in the app
+-- (calorie-goal-2026-12-30.sql). The next push from Nippard replaces it.
 create table if not exists public.targets (
   user_id uuid primary key references auth.users(id) on delete cascade,
   kcal numeric not null,
@@ -184,11 +183,14 @@ drop policy if exists "workout_logs: owner delete" on public.workout_logs;
 create policy "workout_logs: owner delete" on public.workout_logs
   for delete using (auth.uid() = user_id);
 
--- Read-only for the signed-in owner; no insert/update/delete policy exists for
--- `authenticated` on purpose (see comment on the table above).
+-- The signed-in owner reads the row and changes kcal only (the column grant below); no
+-- insert or delete (see comment on the table above).
 drop policy if exists "targets: owner select" on public.targets;
 create policy "targets: owner select" on public.targets
   for select using (auth.uid() = user_id);
+drop policy if exists "targets: owner update" on public.targets;
+create policy "targets: owner update" on public.targets
+  for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
 drop policy if exists "quarters_logs: owner select" on public.quarters_logs;
 create policy "quarters_logs: owner select" on public.quarters_logs
@@ -250,6 +252,8 @@ create policy "strava_activities: owner delete" on public.strava_activities
 grant select, insert, update, delete on public.food_logs to authenticated, service_role;
 grant select, insert, update, delete on public.workout_logs to authenticated, service_role;
 grant select on public.targets to authenticated;
+revoke update on public.targets from anon, authenticated;
+grant update (kcal, updated_at) on public.targets to authenticated;
 grant select, insert, update, delete on public.targets to service_role;
 grant select, insert, update, delete on public.quarters_logs to authenticated, service_role;
 grant select, insert, update, delete on public.weight_logs to authenticated, service_role;

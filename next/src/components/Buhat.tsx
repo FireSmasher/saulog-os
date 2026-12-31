@@ -42,7 +42,7 @@ import { BodyMap } from './BodyMap'
 import { planId, WorkoutPlans } from './WorkoutPlans'
 import { LIFTS, type LiftName } from '../lib/lifts'
 import { Segmented } from './Segmented'
-import { MoodPic, Wheel } from './Moves'
+import { MoodPic, SaveLabel, tickTime, Wheel, type Saving } from './Moves'
 import { useAwake } from '../lib/awake'
 import { playRestOver, wakeSound } from '../lib/sound'
 import { CheckIcon, ChevronRightIcon, PlayIcon, PlusIcon, SwapIcon } from './Icons'
@@ -143,7 +143,7 @@ function ManualPanel({ rows, names, start, onClose, onSave }: {
   const [first] = useState(() => openCard(existing, start.name))
   const [sets, setSets] = useState(first.sets)
   const [assisted, setAssisted] = useState(first.assisted)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<Saving>(false)
   // What the card opened with. Filled once per exercise and day: sets logged later, or a row
   // that appears while he types, never replace what is on the card.
   const place = `${date}|${name.trim().toLowerCase()}`
@@ -178,9 +178,10 @@ function ManualPanel({ rows, names, start, onClose, onSave }: {
 
   async function save() {
     if (!canSave) return
-    setBusy(true)
+    setBusy('busy')
     await onSave(existing, opened.current.row?.sets ?? [], existing?.exercise ?? name.trim(), clean(), date)
-    setBusy(false)
+    setBusy('done')
+    await tickTime()
     onClose()
   }
 
@@ -236,7 +237,7 @@ function ManualPanel({ rows, names, start, onClose, onSave }: {
             Cancel
           </button>
           <button className="btn" disabled={!canSave} onClick={() => void save()}>
-            {busy ? 'Saving' : opened.current.row && !cleanCount ? 'Remove this exercise' : 'Save'}
+            <SaveLabel saving={busy}>{!name.trim() ? 'Name the exercise first' : bad || (!cleanCount && !opened.current.row) ? 'Fill in a set first' : !cleanCount ? 'Remove this exercise' : 'Save'}</SaveLabel>
           </button>
         </div>
     </section>
@@ -794,7 +795,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
             Cancel
           </button>
           <button className="btn" disabled={!adding.trim()} onClick={() => addExercise(adding)}>
-            Add
+            {adding.trim() ? 'Add' : 'Type a name first'}
           </button>
         </div>
       </section>
@@ -1217,7 +1218,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
                   Cancel
                 </button>
                 <button className="btn" disabled={!written.trim()} onClick={() => void saveWritten()}>
-                  Save
+                  {written.trim() ? 'Save' : 'Write it first'}
                 </button>
               </div>
             </section>

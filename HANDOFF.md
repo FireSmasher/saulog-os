@@ -913,3 +913,7 @@ Edwin: "do it all for me". Deployed through the Supabase editor, JWT check on.
 - Edwin still has to paste the new `scriptable/streak-widget.js` into Scriptable (docs/widget-setup.md).
 - Not checked: his real iPhone; a fresh reviewer has not read the last 8 fixes or the rest day fix.
 - Not built: calorie goal wheel, leftovers photo, friends streak.
+
+## UPDATE 31 Dec 2026: calorie goal wheel, save ticks, pull to close
+
+Pushed the pending 30 Dec work (159 app tests, 4 parser tests, build pass). Edwin still has to run `supabase/calorie-goal-2026-12-30.sql` in the Supabase SQL editor; until then Save on the wheel says "Not saved". Still open: a fresh reviewer for the last 8 fixes and rest day fix, a check on his iPhone, the Scriptable widget paste, leftovers photo, friends streak.

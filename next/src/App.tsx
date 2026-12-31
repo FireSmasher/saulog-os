@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { rememberedEmail, supabase } from './lib/supabase'
+import { rememberedEmail, saveGoal, supabase } from './lib/supabase'
 import { clearCache, deleteLog, deleteLogs, loadKain, logAgain, markRestDay, readCache, writeCache } from './lib/food'
 import { confirmSnap, dropSnap, logsBetween, mealPhotos, openSnaps, saveMeal, snapMeal } from './lib/capture'
 import { TabBar, type Tab } from './components/TabBar'
@@ -88,6 +88,7 @@ function useLiveApi(userId: string | undefined): KainApi | null {
             logsBetween,
             deleteLogs,
             markRestDay,
+            saveGoal,
           }
         : null,
     [userId],
@@ -271,7 +272,7 @@ export default function App() {
       {toast && (
         <div className="toast" role="status">
           <span>
-            {/^Saved|logged$/i.test(toast.text) && <CheckIcon className="tick" />}
+            {/^(?!Not ).*\b(saved|logged)\b/i.test(toast.text) && <CheckIcon className="tick" />}
             {toast.text}
           </span>
           {toast.action && (

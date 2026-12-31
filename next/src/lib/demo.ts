@@ -69,6 +69,7 @@ export const demoApi: KainApi = {
   deleteLog: async () => {},
   deleteLogs: async () => {},
   markRestDay: async () => {},
+  saveGoal: async () => {},
   saveMeal: async (items, date, time) => items.map((i) => toRow(i, date, time)),
   readCache: () => null,
   writeCache: () => {},

@@ -22,7 +22,7 @@ import { MOODS, MOOD_LINES, moodOf, pickLine, type Mood } from '../lib/mood'
 import { headline } from '../lib/words'
 import { JustLogged } from './Rewards'
 import { BigDay, DayMoment, flameClass, StreakPage } from './Streak'
-import { Hold, HoldButton, Count, MoodPic } from './Moves'
+import { Hold, HoldButton, Count, MoodPic, SaveLabel, tickTime, Wheel, type Saving } from './Moves'
 import { itemFromRow, newKey, remembered, toRow, type DraftRow, type MealRow, type PlateItem } from '../lib/plate'
 import type { confirmSnap, dropSnap, KeptPhoto, logsBetween, mealPhotos, openSnaps, saveMeal, Snap, snapMeal } from '../lib/capture'
 import { saveOnce } from '../lib/save-once'
@@ -50,6 +50,7 @@ export type KainApi = {
   logsBetween: typeof logsBetween
   deleteLogs: (ids: string[]) => Promise<void>
   markRestDay: (date: string) => Promise<void>
+  saveGoal: (kcal: number) => Promise<void>
 }
 
 // Streak and XP from all his days: the server summary for old days, his live rows for the
@@ -89,6 +90,8 @@ function firstTime(days: number, date: string): boolean {
   localStorage.setItem(SEEN, JSON.stringify([...seen, key].slice(-20)))
   return true
 }
+
+const GOALS = Array.from({ length: 57 }, (_, i) => 1200 + i * 50) // 1,200 to 4,000 kcal
 
 type Sheet =
   | { kind: 'logged'; rows: FoodLog[]; gain: Gain }
@@ -142,6 +145,9 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   const lastLoad = useRef(0)
   const settled = useRef(new Set<string>()) // photos answered here: a late reply must not bring them back
   const yeses = useRef(0)
+  const points = useRef(0) // from photo meals, not shown yet
+  const [goal, setGoal] = useState<number | null>(null) // the wheel is open
+  const [goalSaving, setGoalSaving] = useState<Saving>(false)
   const taken = useRef<File | null>(null)
 
   useEffect(() => {
@@ -170,7 +176,8 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     celebrate(g, before.frozen.size < after.frozen.size || after.frozen.has(addDays(today, -1)))
     const goal = data.targets?.protein ?? 0
     const had = (d: KainData) => totals(d.history.filter((l) => l.date === today)).protein
-    if (goal && had(data) < goal && had(next) >= goal) onToast(`${fmt(goal)} g protein. Muscles say thanks.`)
+    // After the "logged" line and its Undo, which would hide it.
+    if (goal && had(data) < goal && had(next) >= goal) window.setTimeout(() => onToast(`${fmt(goal)} g protein. Muscles say thanks.`), 4600)
     return g
   }
 
@@ -221,6 +228,12 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   const keepPhoto = (s: Snap, rows: FoodLog[]) =>
     s.photo && rows.length && setKept((k) => [{ id: s.id, path: s.path, photo: s.photo, logs: rows.map((r) => r.id) }, ...k])
 
+  const xp = () => {
+    const n = points.current
+    points.current = 0
+    return n ? ` · +${n} XP` : ''
+  }
+
   // Logs or drops one photo. false: it did not reach the server and stays.
   async function settle(s: Snap, rows: DraftRow[] | null): Promise<FoodLog[] | false> {
     settled.current.add(s.id)
@@ -228,7 +241,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
       const saved = rows ? await api.snaps.yes({ ...s, rows }) : (await api.snaps.no(s), [])
       setSnaps((l) => l.filter((x) => x.id !== s.id))
       keepPhoto(s, saved)
-      if (saved.length) applyRows(saved)
+      if (saved.length) points.current += applyRows(saved)?.xp ?? 0
       return saved
     } catch {
       settled.current.delete(s.id)
@@ -244,8 +257,11 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
       const rows = remembered(s.rows, data.history)
       const known = rows.some((x, i) => x.grams !== s.rows![i].grams)
       void settle(s, rows).then((ok) => {
-        if (ok && s.date !== today) onToast(`${mealName(s.time)} of ${dayName(s.date)} is logged`)
-        else if (ok && known) onToast('Same as last time, so I used those weights.')
+        if (!ok) return
+        const plus = xp()
+        if (s.date !== today) onToast(`${mealName(s.time)} of ${dayName(s.date)} is logged${plus}`)
+        else if (known) onToast(`Same as last time, so I used those weights.${plus}`)
+        else if (plus) onToast(`${mealName(s.time)} logged${plus}`)
       })
     }
   }, [snaps, data]) // eslint-disable-line
@@ -263,21 +279,22 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
 
   function endCheck() {
     setChecking(false)
-    if (yeses.current) onToast(yeses.current === 1 ? 'Logged. Nothing left to check.' : `${yeses.current} meals logged. Nothing left to check.`)
+    if (yeses.current) onToast(`${yeses.current === 1 ? 'Logged' : `${yeses.current} meals logged`}${xp()}. Nothing left to check.`)
     yeses.current = 0
   }
 
   // Save on the meal page. Only rows he touched, or whose weight was a guess, are written again.
-  async function saveOpen(o: Open, items: PlateItem[], removed: string[]) {
+  async function saveOpen(o: Open, items: PlateItem[], removed: string[]): Promise<() => void> {
     if (o.snap) {
       const ok = await settle(o.snap, items.map((i) => toRow(i, o.date, o.time)))
       if (ok === false) throw new Error('not saved')
-      setOpen(null)
-      if (checking) {
-        yeses.current++
-        if (found.length <= 1) endCheck()
-      } else onToast(`${mealName(o.time)} logged`)
-      return
+      return () => {
+        setOpen(null)
+        if (checking) {
+          yeses.current++
+          if (found.length <= 1) endCheck()
+        } else onToast(`${mealName(o.time)} logged${xp()}`)
+      }
     }
     const logs = o.logs ?? []
     const byTime = new Map<string, PlateItem[]>()
@@ -293,8 +310,10 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     if (saved.length) applyRows(saved)
     takeOut(new Set(removed))
     setEdits((n) => n + 1)
-    setOpen(null)
-    onToast('Saved')
+    return () => {
+      setOpen(null)
+      onToast('Saved')
+    }
   }
 
   // Not mine: the meal leaves the page at once and the server when Undo is over. Closing the app
@@ -359,6 +378,23 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     }
   }
 
+  async function saveGoal(kcal: number) {
+    setGoalSaving('busy')
+    try {
+      await api.saveGoal(kcal)
+      const put = (d: KainData | null) => d && { ...d, targets: d.targets && { ...d.targets, kcal } }
+      setData(put)
+      const n = put(data)
+      if (n) api.writeCache(n)
+      setGoalSaving('done')
+      await tickTime()
+      setGoal(null)
+    } catch {
+      onToast('Not saved. Check your connection and try again.')
+    }
+    setGoalSaving(false)
+  }
+
   function closeSheet() {
     setSheet(afterSheet)
     setAfterSheet(null)
@@ -414,7 +450,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   }, [refresh])
 
   // Pull down at the top: the flame stretches, let go and it jumps while the day loads again.
-  const free = !open && !checking && !capture && !sheet && !day && !month
+  const free = goal === null && !open && !checking && !capture && !sheet && !day && !month
   useEffect(() => {
     if (!free) return
     let from: number | null = null
@@ -813,7 +849,10 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
             </div>
           ))}
           {found.length > 0 && (
-            <button className="news-row" onClick={() => setChecking(true)}>
+            <button className="news-row" onClick={() => {
+              yeses.current = points.current = 0
+              setChecking(true)
+            }}>
               {found[0].photo && <img src={found[0].photo} alt="" />}
               <div>
                 <h2 className="card-title">{found.length === 1 ? '1 meal to check' : `${found.length} meals to check`}</h2>
@@ -840,7 +879,13 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
             <p className="number">
               <Count value={view.eaten.kcal} />
             </p>
-            <p className="small muted">{kcalTarget > 0 ? `of ${fmt(kcalTarget)} kcal eaten` : 'kcal eaten today'}</p>
+            {kcalTarget > 0 ? (
+              <button className="link-btn goal-btn" aria-label={`of ${fmt(kcalTarget)} kcal eaten. Change your calorie goal`} onClick={() => setGoal(kcalTarget)}>
+                of {fmt(kcalTarget)} kcal eaten
+              </button>
+            ) : (
+              <p className="small muted">kcal eaten today</p>
+            )}
           </div>
           <div>
             <b className="card-title">
@@ -886,6 +931,19 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
 
       {dayPage}
       {pages}
+
+      {goal !== null && (
+        <div className="sheet-backdrop" onClick={() => setGoal(null)}>
+          <section className="sheet" role="dialog" aria-modal="true" aria-label="Calorie goal" onClick={(e) => e.stopPropagation()}>
+            <span className="sheet-grip" />
+            <h2 className="card-title">Calories a day</h2>
+            <Wheel label="Calories a day" values={GOALS} value={goal} show={(n) => `${fmt(n)} kcal`} onChange={setGoal} />
+            <button className="btn sheet-btn" disabled={!!goalSaving} onClick={() => void saveGoal(goal)}>
+              <SaveLabel saving={goalSaving}>Save</SaveLabel>
+            </button>
+          </section>
+        </div>
+      )}
 
       {sheet?.kind === 'logged' && (() => {
         const rows = sheet.rows
@@ -966,7 +1024,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
               : api.saveMeal
           }
           onClose={() => setCapture(null)}
-          onLogged={capture.snap ? () => (setCapture(null), onToast('Logged')) : logged}
+          onLogged={capture.snap ? () => (setCapture(null), onToast(`Logged${xp()}`)) : logged}
         />
         </Suspense>
       )}

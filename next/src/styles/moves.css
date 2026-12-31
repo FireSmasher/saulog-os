@@ -64,6 +64,9 @@
 .switch-row[aria-checked='true'] i::after { transform: translateX(20px); }
 
 /* Sheets and pages */
+.page, .capture-scroll { overscroll-behavior-y: none; }
+.btn:has(.saved):disabled { opacity: 1; }
+.goal-btn { margin: -12px 0; font: var(--t-small); color: var(--ink2); }
 .sheet { max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain; }
 .sheet > .list { align-self: stretch; }
 .see-through { background: none; }

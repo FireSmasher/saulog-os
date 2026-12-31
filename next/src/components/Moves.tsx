@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type HTMLAttributes, type PointerEvent, ty
 import { fmt } from '../lib/day'
 import { calm } from '../lib/gestures'
 import type { Mood } from '../lib/mood'
+import { CheckIcon } from './Icons'
 
 const ART = import.meta.glob<string>('../assets/sushi/*.webp', { eager: true, import: 'default', query: '?url' })
 export const moodArt = (m: Mood) => ART[`../assets/sushi/${m}.webp`]
@@ -87,6 +88,18 @@ export function Hold({ as: Tag, onHold, ...rest }: { as: 'li' | 'section'; onHol
     },
   }
   return <Tag {...rest} {...on} />
+}
+
+// A save button: its words, then Saving, then a tick for a moment before the page goes.
+export type Saving = false | 'busy' | 'done'
+export const tickTime = () => new Promise((r) => setTimeout(r, 450))
+export function SaveLabel({ saving, children }: { saving: Saving; children: ReactNode }) {
+  if (saving === 'done') return (
+    <span className="saved" role="img" aria-label="Saved">
+      <CheckIcon className="tick" />
+    </span>
+  )
+  return <>{saving ? 'Saving' : children}</>
 }
 
 const MARK = 9 // px between two marks

@@ -1,3 +1,5 @@
+import { calm } from './gestures'
+
 // Light or dark: follows the phone or Mac, or his own choice in Settings.
 export const THEMES = ['Auto', 'Light', 'Dark'] as const
 export type Theme = (typeof THEMES)[number]
@@ -16,12 +18,18 @@ function apply() {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0f1314' : '#ffffff')
 }
 
+// The old look fades into the new one, where the phone can do that.
+function fade() {
+  if (!document.startViewTransition || calm()) return apply()
+  document.startViewTransition(apply)
+}
+
 export function setTheme(t: Theme) {
   localStorage.setItem(KEY, t)
-  apply()
+  fade()
 }
 
 export function startTheme() {
   apply()
-  system.addEventListener('change', apply)
+  system.addEventListener('change', fade)
 }
