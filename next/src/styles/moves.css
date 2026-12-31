@@ -168,6 +168,7 @@
 .album img { display: block; width: 100%; margin-bottom: 8px; border-radius: 18px; }
 .recap-row { width: 100%; margin-top: 14px; border: 0; background: none; color: inherit; text-align: left; align-items: center; }
 .recap-row b { flex: 1; }
+.recap-row > svg { width: 20px; height: 20px; flex: none; color: var(--ink2); }
 .slides { display: flex; flex-direction: column; gap: 14px; padding: calc(env(safe-area-inset-top) + 16px) 24px calc(env(safe-area-inset-bottom) + 20px); text-align: center; }
 .slides { z-index: 60; }
 .slides .link-btn { justify-content: center; width: 100%; }

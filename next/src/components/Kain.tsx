@@ -222,9 +222,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     URL.revokeObjectURL(s.photo)
   }
 
-  // Keep the photo links it already has, or every photo reloads.
-  const showSnaps = (l: Snap[]) =>
-    setSnaps((old) => l.filter((s) => !settled.current.has(s.id)).map((s) => ({ ...s, photo: old.find((o) => o.id === s.id)?.photo || s.photo })))
+  const showSnaps = (l: Snap[]) => setSnaps(l.filter((s) => !settled.current.has(s.id)))
 
   const keepPhoto = (s: Snap, rows: FoodLog[]) =>
     s.photo && rows.length && setKept((k) => [{ id: s.id, path: s.path, photo: s.photo, logs: rows.map((r) => r.id) }, ...k])

@@ -89,7 +89,7 @@ export function Month({ today, history, kcalTarget, load, onMeal, onHold, onClos
           )
         })}
       </section>
-      <p className="small muted">{failed ? 'Could not load this month. Check your connection.' : got?.ym === ym ? 'The darker the day, the more you ate.' : 'Loading'}</p>
+      <p className="small muted">{failed ? 'Could not load this month. Check your connection.' : got?.ym === ym ? 'The stronger the color, the more you ate.' : 'Loading'}</p>
       {got?.ym === ym && !logs.length && (
         <div className="empty-day">
           <MoodPic mood="off" size={150} />

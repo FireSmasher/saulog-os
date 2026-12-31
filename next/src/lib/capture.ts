@@ -152,6 +152,23 @@ export async function snapMeal(file: File, date: string, time: string): Promise<
   }
 }
 
+// A photo link works for an hour. The same link is given again for 50 minutes, so photos do not
+// reload on every refresh, and then a new one, so none is ever shown with a dead link.
+const LINK_MS = 50 * 60_000
+const links = new Map<string, { url: string; until: number }>()
+async function photoLinks(paths: string[]): Promise<(string | undefined)[]> {
+  const old = paths.filter((p) => (links.get(p)?.until ?? 0) < Date.now())
+  if (old.length) {
+    const { data, error } = await supabase.storage.from('meal-photos').createSignedUrls(old, 3600)
+    if (error) throw error
+    data.forEach((d, i) => d.signedUrl && links.set(old[i], { url: d.signedUrl, until: Date.now() + LINK_MS }))
+  }
+  return paths.map((p) => {
+    const l = links.get(p)
+    return l && l.until > Date.now() ? l.url : undefined
+  })
+}
+
 export type Snap = { id: string; own: boolean; date: string; time: string; since: number; path: string; photo: string; rows: DraftRow[] | null }
 
 const draftPath = async (id: string) => `${await myId()}/drafts/${id}.json`
@@ -166,13 +183,15 @@ export async function openSnaps(): Promise<Snap[]> {
     .order('date')
     .order('time')
   if (error) throw error
+  if (!data?.length) return []
   const box = supabase.storage.from('meal-photos')
+  const photos = await photoLinks(data.map((r) => String(r.path))).catch(() => []) // the question still shows without its photo
   return Promise.all(
-    (data ?? []).map(async (r) => {
-      const [draft, thumb] = await Promise.all([box.download(await draftPath(String(r.id))), box.createSignedUrl(String(r.path), 3600)])
+    data.map(async (r, i) => {
+      const draft = await box.download(await draftPath(String(r.id)))
       return {
         id: String(r.id), own: String(r.path).includes('-app-'), date: String(r.date), time: String(r.time).slice(0, 5), since: Date.parse(String(r.created_at)),
-        path: String(r.path), photo: thumb.data?.signedUrl ?? '',
+        path: String(r.path), photo: photos[i] ?? '',
         rows: draft.data ? (JSON.parse(await draft.data.text()) as DraftRow[]) : null,
       }
     }),
@@ -193,9 +212,8 @@ export async function mealPhotos(from: string, to: string): Promise<KeptPhoto[]>
     .order('time', { ascending: false })
   if (error) throw error
   if (!data?.length) return []
-  const links = await supabase.storage.from('meal-photos').createSignedUrls(data.map((r) => String(r.path)), 3600)
-  if (links.error) throw links.error
-  return data.flatMap((r, i) => (links.data[i]?.signedUrl ? [{ id: String(r.id), path: String(r.path), photo: links.data[i].signedUrl, logs: r.log_ids as string[] }] : []))
+  const photos = await photoLinks(data.map((r) => String(r.path)))
+  return data.flatMap((r, i) => (photos[i] ? [{ id: String(r.id), path: String(r.path), photo: photos[i], logs: r.log_ids as string[] }] : []))
 }
 
 // Every food row of his between two dates, for the month page.

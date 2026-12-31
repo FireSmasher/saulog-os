@@ -919,3 +919,11 @@ Edwin: "do it all for me". Deployed through the Supabase editor, JWT check on.
 Pushed the pending 30 Dec work (159 app tests, 4 parser tests, build pass). Edwin still has to run `supabase/calorie-goal-2026-12-30.sql` in the Supabase SQL editor; until then Save on the wheel says "Not saved". Still open: a fresh reviewer for the last 8 fixes and rest day fix, a check on his iPhone, the Scriptable widget paste, leftovers photo, friends streak.
 
 Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there is unsaved input, close is ignored while saving, undo cancels the late protein message. 159 tests and build pass. Not tried on a real iPhone.
+
+## UPDATE 1 Jan 2027: photos and blank screens fixed
+
+- Edwin: "its buggy and some pictures are not showing up". The live CSP (`next/vite.config.ts`) had `img-src` without Supabase, so every meal photo was blocked. The dev server has no CSP, so demo checks never showed it. `csp.test.ts` guards it now; check photos on the built app (`npm run preview`), not on dev.
+- Photo links live 1 h. `photoLinks` in `lib/capture.ts` gives the same link for 50 minutes, then a new one.
+- After a deploy an open app asked for files that were gone and went blank. `main.tsx` now reloads once (`vite:preloadError`).
+- "Your year in food" / "Your week" row: the arrow had no size and squeezed the text. Calendar caption now fits dark and light.
+- Still open: `supabase/calorie-goal-2026-12-30.sql` (Save on the calorie wheel says "Not saved" until it is run).
