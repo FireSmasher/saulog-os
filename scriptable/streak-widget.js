@@ -176,11 +176,11 @@ async function cell(w, kind, d, look, width, height, mood) {
     n.lineLimit = 1
     text(c, f.sub, 13, SOFT).lineLimit = 1
     c.addSpacer(4)
-    if (kind === "meals") mealBar(c, d, width - 4)
-    if (kind === "streak") weekDots(c, d, width - 4)
+    if (kind === "meals") mealBar(c, d, width - 12)
+    if (kind === "streak") weekDots(c, d, width - 12)
     if (kind === "gym") {
       const g = row(c, 4)
-      for (const x of d.week) block(g, (width - 28) / 7, 9, x.gym ? GYM : TRACK, 4)
+      for (const x of d.week) block(g, (width - 36) / 7, 9, x.gym ? GYM : TRACK, 4)
     }
     c.addSpacer()
     s.addSpacer()

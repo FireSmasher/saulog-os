@@ -36,6 +36,12 @@ async function loadHistory(today: string): Promise<FoodLog[]> {
   }
 }
 
+async function loadAhead(today: string): Promise<FoodLog[]> {
+  const { data, error } = await supabase.from('food_logs').select(COLUMNS).eq('user_id', await myId()).gt('date', today).limit(50)
+  if (error) throw error
+  return (data ?? []).map(toLog)
+}
+
 // Every day he ever logged, as a small summary (meals, foods, protein) for the streak
 // and XP. Only three short columns, paged 1,000 rows at a time.
 async function loadAllDays(today: string): Promise<DaySummary[]> {
@@ -98,6 +104,7 @@ export type KainData = {
   restDays: string[]
   workoutDays: string[]
   workoutBests: number // best sets ever, +25 XP each
+  ahead?: FoodLog[] // he flew west: rows of a day that has not started here yet
   activity: ActivityLog[] // Move rows, last 42 days
   steps: Record<string, number> // steps per day from Apple Health, last 42 days
   targets: Targets | null
@@ -112,7 +119,7 @@ const ifThere = <T>(empty: T) => (e: unknown): T => {
 }
 
 export async function loadKain(today: string): Promise<KainData> {
-  const [history, days, restDays, targets, workouts, activity, steps] = await Promise.all([
+  const [history, days, restDays, targets, workouts, activity, steps, ahead] = await Promise.all([
     loadHistory(today),
     loadAllDays(today),
     loadRestDays(),
@@ -120,8 +127,9 @@ export async function loadKain(today: string): Promise<KainData> {
     loadWorkoutSummary(),
     loadActivity(today).catch(ifThere<ActivityLog[]>([])), // table not pasted yet: Move stays empty
     loadSteps(today).catch(ifThere<Record<string, number>>({})),
+    loadAhead(today).catch(() => []), // only a note on the page
   ])
-  return { today, history, days, restDays, workoutDays: workouts.days, workoutBests: workouts.bests, activity, steps, targets, savedAt: Date.now() }
+  return { today, history, days, restDays, workoutDays: workouts.days, workoutBests: workouts.bests, activity, steps, targets, ahead, savedAt: Date.now() }
 }
 
 // One tap on a usual food: a copy of that exact past row, logged now.

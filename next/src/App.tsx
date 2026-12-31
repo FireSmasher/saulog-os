@@ -18,6 +18,7 @@ import { Settings } from './components/Settings'
 import { opening, openingReady } from './lib/opening'
 import { workoutRunning } from './lib/workout-running'
 import { Weight, type WeightApi } from './components/Weight'
+import { sendWaitingWeights, waitingWeights } from './lib/weight-queue'
 import { loadWeights, saveWeight } from './lib/weight-sync'
 import { saveSession, setDb } from './lib/workouts'
 import { createSetQueue } from './lib/set-queue'
@@ -90,6 +91,7 @@ function useFood(userId: string | undefined) {
   return useMemo(() => {
     if (!userId) return null
     const queue = createFoodQueue(userId, foodDb(userId), localStorage)
+    const sets = createSetQueue(userId, setDb(userId), localStorage)
     const photos = createPhotoQueue(phoneDisk(userId), async (file, date, time, id) => {
       if ((await myId()) !== userId) throw new Error('Another account')
       return snapMeal(file, date, time, id)
@@ -99,9 +101,15 @@ function useFood(userId: string | undefined) {
       if ((await myId()) !== userId) throw new Error('Another account')
       return saveThumb(...photo)
     })
-    const withWaiting = (d: KainData, over: typeof queue.over): KainData => ({ ...d, history: inHistory(over(d.history), d.today) })
+    const withWaiting = (d: KainData, over: typeof queue.over): KainData => ({
+      ...d,
+      history: inHistory(over(d.history), d.today),
+      ahead: over(d.ahead ?? []).filter((r) => r.date > d.today),
+      workoutDays: sets.days(d.workoutDays),
+    })
     return {
       queue,
+      sets,
       photos,
       thumbs,
       load: (today: string) => queue.load(() => loadKain(today), withWaiting),
@@ -150,7 +158,7 @@ function useBuhatApi(userId: string | undefined, food: Food): BuhatApi | null {
       userId && food
         ? {
             uid: userId,
-            sets: createSetQueue(userId, setDb(userId), localStorage),
+            sets: food.sets,
             saveSession: (s) => saveSession(userId, s),
             readKain: food.readCache,
             writeKain: food.writeCache,
@@ -235,13 +243,14 @@ export default function App() {
     return () => navigator.serviceWorker?.removeEventListener('message', open)
   }, [])
 
-  // Sets, food and photos waiting on the phone go up from any tab: on opening, on unlock, back
+  // Sets, food, weights and photos waiting on the phone go up from any tab: on opening, on unlock, back
   // online, every 30 s.
   useEffect(() => {
-    if (!liveBuhat || !food) return
+    if (!liveBuhat || !food || !weightApi) return
     const send = (soon = false) => {
       void liveBuhat.sets.send()
       void food.queue.send()
+      void sendWaitingWeights(weightApi.uid, weightApi.save)
       for (const q of [food.photos, food.thumbs]) void q.restore().then(() => q.sendAll(soon))
     }
     const online = () => send(true)
@@ -255,15 +264,19 @@ export default function App() {
       window.removeEventListener('online', online)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [liveBuhat, food])
+  }, [liveBuhat, food, weightApi])
 
-  // On opening and on every return to the app: he may have landed in another time zone.
+  // On opening, on every return to the app and back online: he may have landed in another time zone.
   useEffect(() => {
     if (!userId) return
     const keep = () => void (document.visibilityState === 'visible' && keepTimeZone().catch(() => {}))
     keep()
     document.addEventListener('visibilitychange', keep)
-    return () => document.removeEventListener('visibilitychange', keep)
+    window.addEventListener('online', keep)
+    return () => {
+      document.removeEventListener('visibilitychange', keep)
+      window.removeEventListener('online', keep)
+    }
   }, [userId])
 
   // The gym and the sign-in have nothing to load; the food page says itself when it is there.
@@ -381,7 +394,7 @@ export default function App() {
         <NoInternet
           signedIn={!!api}
           saved={!!api?.readCache()}
-          waiting={(food?.queue.waiting() ?? 0) + (food?.photos.get().length ?? 0) + (liveBuhat?.sets.waiting() ?? 0)}
+          waiting={(food?.queue.waiting() ?? 0) + (food?.photos.get().length ?? 0) + (liveBuhat?.sets.waiting() ?? 0) + (weightApi ? waitingWeights(weightApi.uid) : 0)}
           onGo={() => setNoNet(false)}
           onRetry={back}
         />

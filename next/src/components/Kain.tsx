@@ -276,6 +276,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   useEffect(() => {
     if (!data) return
     for (const s of snaps) {
+      if (s.id === capture?.snap?.id) continue // he is typing this one himself
       if (!s.own || !s.rows?.length || settled.current.has(s.id) || api.photos.get().some((u) => u.id === s.id)) continue
       const rows = remembered(s.rows, data.history)
       const known = rows.some((x, i) => x.grams !== s.rows![i].grams)
@@ -287,7 +288,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
         else if (plus) onToast(`${mealName(s.time)} logged${plus}`)
       })
     }
-  }, [snaps, data, sending]) // eslint-disable-line
+  }, [snaps, data, sending, capture]) // eslint-disable-line
 
   async function answer(s: Snap, yes: boolean): Promise<boolean> {
     const ok = await settle(s, yes ? s.rows : null)
@@ -727,6 +728,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
 
   const kcalTarget = data.targets?.kcal ?? 0
   const proteinTarget = data.targets?.protein ?? 0
+  const ahead = new Set((data?.ahead ?? []).filter((r) => r.date > today).map((r) => `${r.date} ${r.time}`)).size
   const waiting = snaps.filter((s) => !s.rows?.length && !sending.some((u) => u.id === s.id))
   // The photo he taps grows into the page, where the phone can do that.
   const openLogs = (logs: FoodLog[], pic?: KeptPhoto, pick?: string) => {
@@ -907,10 +909,20 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
                       Remove
                     </button>
                   </div>
+                ) : now.getTime() - s.since < 5 * 60_000 ? (
+                  <p className="muted">Working out the weights. You can close the app.</p>
                 ) : (
-                  <p className="muted">
-                    {now.getTime() - s.since < 5 * 60_000 ? 'Working out the weights. You can close the app.' : 'Your Mac works out the weights when it is on.'}
-                  </p>
+                  <>
+                    <p className="muted">Your Mac works out the weights when it is on.</p>
+                    <div className="row">
+                      <button className="link-btn" onClick={() => setCapture({ mode: 'plate', snap: s })}>
+                        Type it
+                      </button>
+                      <button className="link-btn" onClick={() => void answer(s, false)}>
+                        Remove
+                      </button>
+                    </div>
+                  </>
                 )}
               </div>
             </div>
@@ -954,6 +966,11 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
               Take a photo
             </button>
           </div>
+        )}
+        {ahead > 0 && (
+          <p className="muted">
+            {ahead === 1 ? '1 meal is' : `${ahead} meals are`} saved for a day that has not started here yet.
+          </p>
         )}
         <MealList logs={view.logs} photos={kept} onMeal={openLogs} onHold={(logs, pic) => setHeld({ logs, pic })} />
         <button className="list-row way-in" onClick={() => setMonth(true)}>

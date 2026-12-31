@@ -5,39 +5,18 @@ import { fullDate } from '../lib/dates'
 import { ChevronRightIcon } from './Icons'
 import { Wheel } from './Moves'
 import { userKey } from '../lib/user-store'
+import { key, mergeWeights as merge, readList, sendWaitingWeights, weightSent, writeList } from '../lib/weight-queue'
 import { newWeighIn, parseWeight, stampWeighIn, weekLine, weightTrend, type WeightRow } from '../lib/weight'
 
 // Bodyweight card (Edwin, 1 Dec 2026). Every weigh-in goes to Supabase (weight_logs); one
 // that cannot be sent yet waits in a list on this phone and is sent on the next open.
 export type WeightApi = { uid: string; load: () => Promise<WeightRow[]>; save: (w: WeightRow) => Promise<void> }
 
-const read = <T,>(k: string, f: T): T => {
-  try {
-    return (JSON.parse(localStorage.getItem(k) || 'null') as T) ?? f
-  } catch {
-    return f
-  }
-}
-const write = (k: string, v: unknown) => {
-  try {
-    localStorage.setItem(k, JSON.stringify(v))
-  } catch {
-    // storage blocked: fine
-  }
-}
-const key = (r: WeightRow) => `${r.date}|${r.time}`
-
-function merge(a: WeightRow[], b: WeightRow[]): WeightRow[] {
-  const m = new Map<string, WeightRow>()
-  for (const r of [...a, ...b]) m.set(key(r), r)
-  return [...m.values()].sort((x, y) => key(x).localeCompare(key(y)))
-}
-
 export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) => void }) {
   const today = localDate()
   const CACHE = userKey('weights', api.uid)
   const PENDING = userKey('weight-pending', api.uid)
-  const [rows, setRows] = useState<WeightRow[]>(() => merge(read<WeightRow[]>(CACHE, []), read<WeightRow[]>(PENDING, [])))
+  const [rows, setRows] = useState<WeightRow[]>(() => merge(readList(CACHE), readList(PENDING)))
   const [open, setOpen] = useState(false)
   const [kg, setKg] = useState('')
   const [date, setDate] = useState(today)
@@ -46,18 +25,11 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
   const [all, setAll] = useState(false)
 
   const sync = useCallback(async () => {
-    for (const p of read<WeightRow[]>(PENDING, [])) {
-      try {
-        await api.save(p)
-        write(PENDING, read<WeightRow[]>(PENDING, []).filter((x) => key(x) !== key(p)))
-      } catch {
-        break
-      }
-    }
+    await sendWaitingWeights(api.uid, api.save)
     try {
-      const fresh = merge(await api.load(), read<WeightRow[]>(PENDING, []))
+      const fresh = merge(await api.load(), readList(PENDING))
       setRows(fresh)
-      write(CACHE, fresh)
+      writeList(CACHE, fresh)
     } catch {
       // offline: the cached list stays
     }
@@ -82,13 +54,13 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
   async function save() {
     if (value === null) return
     const w: WeightRow = { ...stampWeighIn(picked, { date, time }), kg: value, source: 'app' }
-    write(PENDING, merge(read<WeightRow[]>(PENDING, []), [w]))
+    writeList(PENDING, merge(readList(PENDING), [w]))
     setRows((r) => merge(r, [w]))
     setKg('')
     setOpen(false)
     try {
       await api.save(w)
-      write(PENDING, read<WeightRow[]>(PENDING, []).filter((x) => key(x) !== key(w)))
+      weightSent(api.uid, w)
       onToast(`${value} kg saved${w.time ? ` at ${w.time}` : ''}`)
       void sync()
     } catch {

@@ -289,3 +289,22 @@ test('the by-hand card on a new exercise: the name decides the switch', () => {
   assert.equal(openCard(null, 'Dip').assisted, false)
   assert.deepEqual(openCard(null, 'Dip').sets, [{ w: '', r: '' }])
 })
+
+test('the workout days know of sets that wait, and of a day he took back', async () => {
+  const { s, db } = server()
+  const q = createSetQueue('u', db, phone())
+  await q.load()
+  s.offline = true
+  const place = { date: D, time: '10:00', split: 'Push-ups', exercise: 'Push-Ups' }
+  await q.log({ ...place, row: null, set: { weight: 0, reps: 20 } })
+  assert.deepEqual(q.days(['2026-12-13']), ['2026-12-13', D])
+  // Sent while a load was on its way: that load does not have the day.
+  s.offline = false
+  await q.send()
+  assert.equal(q.waiting(), 0)
+  assert.deepEqual(q.days([]), [D])
+  s.offline = true
+  const row = q.rows()![0]
+  await q.saveCard({ ...place, row, opened: row.sets, next: [] })
+  assert.deepEqual(q.days(['2026-12-13', D]), ['2026-12-13'])
+})

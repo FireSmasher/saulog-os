@@ -972,3 +972,15 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 - Widget from 22:00: dark, one face, a clock to midnight. With a freeze held it says "A freeze goes in". `scriptable/streak-widget.js` changed, so Edwin must paste it into Scriptable again and keep his lines 1 and 2.
 - Known and left: two open tabs can send the same change twice (harmless, same ids); the widget clock may count past midnight if iOS refreshes late.
 - Tested on a pretend server without internet, not on his iPhone, his account or in the real Scriptable. The icon line of the service worker was not tested in a browser.
+
+## UPDATE 1 Jan 2027, morning: third fresh check, six holes closed
+
+- Edwin: "go for a verifier after everything", "make sure everything is all good when i wake up".
+- A photo the Mac has not read after 5 minutes gets "Type it" and "Remove". While he types it, it does not log itself.
+- `food-parse` keeps an unread photo 30 days instead of 3. In the repo and in `bundled.ts`, NOT deployed: that needs Edwin's "Put it live". Until then a photo older than 3 days is not read when the Mac comes back; he can type it.
+- Sets that wait on the phone count for the streak straight away, also when the day loads before they are sent. A day whose last set he took back stops counting (`days` in `lib/set-queue.ts`).
+- Weights wait in `lib/weight-queue.ts` and go up from any page. Photos try again after 60 s at most. The time zone is also sent when the internet comes back.
+- After a flight west, a meal of a day that has not started yet is named on the food page (`ahead` in `KainData`).
+- Streak 1 and 15 XP on 1 Jan with nothing eaten is not a counting bug: a set (push-ups too) or a 30 minute Move of that day gives exactly that. His rows were not read.
+- Widget: three widths in the number look are 8 points smaller, its left edge was cut off. Not seen on a phone. Edwin dropped the widget on 1 Jan.
+- Tested with a pretend server, offline then online. Not on his iPhone, no real photo.

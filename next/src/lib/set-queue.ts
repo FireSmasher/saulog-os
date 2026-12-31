@@ -225,6 +225,18 @@ export function createSetQueue(uid: string, db: SetDb, store: Store) {
   return {
     rows: () => view,
     waiting: () => ops().length,
+    // The workout days a load found, put right for sets it could not know of yet.
+    days: (found: string[]): string[] => {
+      const days = new Set(found)
+      const rows = view ?? overlay([], ops())
+      const has = (date: string) => rows.some((r) => r.date === date && r.sets.length)
+      for (const o of sent) if (has(o.date)) days.add(o.date)
+      for (const o of ops()) {
+        if (has(o.date)) days.add(o.date)
+        else if (view) days.delete(o.date)
+      }
+      return [...days]
+    },
     subscribe: (f: () => void) => {
       listeners.add(f)
       return () => void listeners.delete(f)

@@ -188,7 +188,7 @@ function toLog(r) {
 const WORKER_KEY = "MCowBQYDK2VwAyEAbHFiwNGfaPu/9T9OEFStYS6UJbNc3BQivrrxwG5syrE=";
 const MAX_IMAGE_B64 = 25e5;
 const STALE_MS = 12e4;
-const MEAL_STALE_MS = 2592e5;
+const MEAL_STALE_MS = 2592e6;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CORS = {
 	"Access-Control-Allow-Origin": "https://firesmasher.github.io",

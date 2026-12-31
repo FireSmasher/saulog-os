@@ -42,6 +42,11 @@ test('never twice at the same time, and each try waits longer', async () => {
   assert.equal(tries, 2)
   await q.sendAll(true)
   assert.equal(tries, 3)
+  for (let i = 4; i < 9; i++) {
+    t += 60_000 // landed: never more than a minute late
+    await q.sendAll()
+    assert.equal(tries, i)
+  }
 })
 
 test('phone full: still sent now, and an update of the app waits for it', async () => {

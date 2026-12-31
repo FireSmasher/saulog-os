@@ -13,7 +13,7 @@ import { COLUMNS, toLog } from '../../../next/src/lib/log-row.ts'
 const WORKER_KEY = 'MCowBQYDK2VwAyEAbHFiwNGfaPu/9T9OEFStYS6UJbNc3BQivrrxwG5syrE='
 const MAX_IMAGE_B64 = 2_500_000
 const STALE_MS = 120_000
-const MEAL_STALE_MS = 3 * 24 * 3600_000 // a photo waits this long for the Mac
+const MEAL_STALE_MS = 30 * 24 * 3600_000 // a photo waits this long for the Mac
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const CORS = {

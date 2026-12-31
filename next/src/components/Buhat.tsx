@@ -595,6 +595,14 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
     setKain(k)
   }
 
+  // Took sets back: a day with none left counts no more, also before it is sent.
+  function recountDays() {
+    if (!kain) return
+    const k = { ...kain, workoutDays: api.sets.days(kain.workoutDays) }
+    api.writeKain(k)
+    setKain(k)
+  }
+
   const push = useMemo(() => pushUps(rows ?? [], today), [rows, today])
   async function savePushUps(reps: number) {
     const set: WSet = { weight: 0, reps, at: isoLocal() }
@@ -610,7 +618,9 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
   async function removePushUps(at: number) {
     const { row, index, set } = push.done[at]
     const next = row.sets.map((s, from) => ({ ...s, from })).filter((_, i) => i !== index)
-    const up = await settle(api.sets.saveCard({ row, opened: row.sets, next, date: row.date, time: row.time, split: row.split, exercise: row.exercise }))
+    const sending = api.sets.saveCard({ row, opened: row.sets, next, date: row.date, time: row.time, split: row.split, exercise: row.exercise })
+    recountDays()
+    const up = await settle(sending)
     onToast(`${count(set.reps, 'push-up')} taken back${up ? '' : ', waiting to send'}`)
   }
 
@@ -636,7 +646,9 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
     if (!row) return
     const next = row.sets.flatMap((s, i) => (i !== k ? [{ ...s, from: i }] : set ? [{ ...set, at: s.at, from: i }] : []))
     if (!set) setRest(null)
-    const up = await settle(api.sets.saveCard({ row, opened: row.sets, next, date: today, time: timeNow(), split, exercise: row.exercise }))
+    const sending = api.sets.saveCard({ row, opened: row.sets, next, date: today, time: timeNow(), split, exercise: row.exercise })
+    if (!set) recountDays()
+    const up = await settle(sending)
     onToast(`${set ? `Set ${k + 1} changed` : `Set ${k + 1} taken back`}${up ? '' : ', waiting to send'}`)
   }
 
@@ -669,6 +681,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
     const saved = next.find((x) => x.date === date && (x.id === row?.id || x.exercise === exercise))
     setEdit(null)
     setEditing(false)
+    if (!saved) recountDays()
     if (saved && kain && !kain.workoutDays.includes(date)) {
       const k = { ...kain, workoutDays: [...kain.workoutDays, date] }
       api.writeKain(k)

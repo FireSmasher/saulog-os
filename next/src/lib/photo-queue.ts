@@ -39,7 +39,7 @@ export function createPhotoQueue(disk: PhotoDisk, send: SendPhoto, now: () => nu
       forget(id)
     } catch {
       const tries = (wait.get(id)?.tries ?? 0) + 1
-      wait.set(id, { tries, until: now() + Math.min(600_000, 15_000 * 2 ** tries) })
+      wait.set(id, { tries, until: now() + Math.min(60_000, 15_000 * 2 ** tries) })
       patch(id, { failed: true })
     } finally {
       busy.delete(id)
