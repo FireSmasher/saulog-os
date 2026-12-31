@@ -917,3 +917,5 @@ Edwin: "do it all for me". Deployed through the Supabase editor, JWT check on.
 ## UPDATE 31 Dec 2026: calorie goal wheel, save ticks, pull to close
 
 Pushed the pending 30 Dec work (159 app tests, 4 parser tests, build pass). Edwin still has to run `supabase/calorie-goal-2026-12-30.sql` in the Supabase SQL editor; until then Save on the wheel says "Not saved". Still open: a fresh reviewer for the last 8 fixes and rest day fix, a check on his iPhone, the Scriptable widget paste, leftovers photo, friends streak.
+
+Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there is unsaved input, close is ignored while saving, undo cancels the late protein message. 159 tests and build pass. Not tried on a real iPhone.
