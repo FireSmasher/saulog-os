@@ -128,8 +128,8 @@ export function MealView({ title, photo, rows, pick, draft, history, onSave, onD
 
   const name = title.split(',')[0].toLowerCase()
   return (
-    <div className="page" role="dialog" aria-modal="true" aria-label={title}>
-      <button className="page-close" data-back aria-label="Back" autoFocus onClick={onClose}>
+    <div className="page" role="dialog" aria-modal="true" aria-label={title} data-pull={changed || saving ? 'no' : undefined}>
+      <button className="page-close" data-back aria-label="Back" autoFocus onClick={() => saving || onClose()}>
         <ChevronRightIcon className="flip" />
       </button>
       {photo && <MealPhoto photo={photo} rows={items.map((i) => ({ id: i.key, name: i.name, grams: i.grams, ...itemNumbers(i), item_id: null, notes: `${i.gramsGuess ? 'grams guessed' : ''}${i.at ? ` | at ${i.at.join(' ')}` : ''}` }))} picked={picked} onPick={setPicked} top={16} bottom={90} />}

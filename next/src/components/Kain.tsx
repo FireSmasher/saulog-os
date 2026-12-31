@@ -145,6 +145,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   const lastLoad = useRef(0)
   const settled = useRef(new Set<string>()) // photos answered here: a late reply must not bring them back
   const yeses = useRef(0)
+  const proteinTimer = useRef(0)
   const points = useRef(0) // from photo meals, not shown yet
   const [goal, setGoal] = useState<number | null>(null) // the wheel is open
   const [goalSaving, setGoalSaving] = useState<Saving>(false)
@@ -177,7 +178,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     const goal = data.targets?.protein ?? 0
     const had = (d: KainData) => totals(d.history.filter((l) => l.date === today)).protein
     // After the "logged" line and its Undo, which would hide it.
-    if (goal && had(data) < goal && had(next) >= goal) window.setTimeout(() => onToast(`${fmt(goal)} g protein. Muscles say thanks.`), 4600)
+    if (goal && had(data) < goal && had(next) >= goal) proteinTimer.current = window.setTimeout(() => onToast(`${fmt(goal)} g protein. Muscles say thanks.`), 4600)
     return g
   }
 
@@ -364,6 +365,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     })
 
   async function undoRows(rows: FoodLog[]): Promise<boolean> {
+    window.clearTimeout(proteinTimer.current)
     const ids = new Set(rows.map((r) => r.id))
     takeOut(ids)
     setAfterSheet(null)

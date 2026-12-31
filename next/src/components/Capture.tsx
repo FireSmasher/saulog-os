@@ -342,12 +342,12 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
     )
 
   return (
-    <div className="capture" role="dialog" aria-label={snap ? 'What was it?' : 'Log a meal'}>
+    <div className="capture" role="dialog" aria-label={snap ? 'What was it?' : 'Log a meal'} data-pull={items.length || transcript || photo || saving ? 'no' : undefined}>
       <div className="capture-scroll">
         {snap && (
           <div className="hero">
             {snap.photo ? <img src={snap.photo} alt="Your meal" className="hero-photo" /> : <div className="hero-photo" />}
-            <button className="round-close" data-back aria-label="Close" onClick={onClose}>
+            <button className="round-close" data-back aria-label="Close" onClick={() => saving || onClose()}>
               <CloseIcon />
             </button>
           </div>
@@ -357,7 +357,7 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
           {snap ? (
             items.length > 0 && <b className="plate-total">{fmt(total.kcal)} kcal</b>
           ) : (
-            <button className="icon-btn" data-back aria-label="Close" onClick={onClose}>
+            <button className="icon-btn" data-back aria-label="Close" onClick={() => saving || onClose()}>
               <CloseIcon />
             </button>
           )}
