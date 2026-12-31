@@ -977,7 +977,7 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 
 - Edwin: "go for a verifier after everything", "make sure everything is all good when i wake up".
 - A photo the Mac has not read after 5 minutes gets "Type it" and "Remove". While he types it, it does not log itself.
-- `food-parse` keeps an unread photo 30 days instead of 3. In the repo and in `bundled.ts`, NOT deployed: that needs Edwin's "Put it live". Until then a photo older than 3 days is not read when the Mac comes back; he can type it.
+- `food-parse` keeps an unread photo 30 days instead of 3. Deployed from 42101ac on 1 Jan 2027 (Edwin: "put the 30 day photo fix live"), read back as identical; the Mac's next check-in answered 200. Not tested with a photo that really waited more than 3 days.
 - Sets that wait on the phone count for the streak straight away, also when the day loads before they are sent. A day whose last set he took back stops counting (`days` in `lib/set-queue.ts`).
 - Weights wait in `lib/weight-queue.ts` and go up from any page. Photos try again after 60 s at most. The time zone is also sent when the internet comes back.
 - After a flight west, a meal of a day that has not started yet is named on the food page (`ahead` in `KainData`).
