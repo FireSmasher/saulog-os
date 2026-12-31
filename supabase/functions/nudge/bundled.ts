@@ -990,7 +990,7 @@ function look(d, now) {
 	})).filter((s) => s.at <= now.getTime());
 	const today = sends.filter((s) => zoned(s.at, d.tz).date === date);
 	const sent = (kind) => today.some((s) => s.template_id.startsWith(`${ALERT_ID}${kind}.`));
-	const lastLog = Math.max(-Infinity, ...d.logs.map((l) => instantOf(l.date, l.time, d.tz)).filter((t) => t <= now.getTime()));
+	const lastLog = Math.max(-Infinity, ...[...d.logs, ...d.pushUps ?? []].map((l) => instantOf(l.date, l.time, d.tz)).filter((t) => t <= now.getTime()));
 	const ignored = sends.filter((s) => s.at > lastLog && s.goal !== "friend");
 	const first = Math.min(...ignored.map((s) => s.at));
 	return {
@@ -1034,7 +1034,8 @@ function dailyAlert(d, now) {
 		const at = minutes(habits[g].time) - 30;
 		return minute >= at && minute < at + 90;
 	};
-	if (!new Set(d.logs.filter((l) => l.date === date).map((l) => l.goal)).has("workout") && !sent("gym") && due("workout") && workoutDue(trainingDays(d.workouts, date), date)) return say("gym", "workout");
+	const had = new Set(d.logs.filter((l) => l.date === date).map((l) => l.goal));
+	if (!d.resting && !had.has("workout") && !sent("gym") && due("workout") && workoutDue(trainingDays(d.workouts, date), date)) return say("gym", "workout");
 	if (d.counts) return null;
 	const foodDays = new Set(d.logs.filter((l) => MEAL_GOALS.includes(l.goal)).map((l) => l.date)).size;
 	const meal = MEAL_GOALS.find((m) => due(m) && !(foodDays >= 10 && habits[m].days < 3) && !sends(d, date, m));
@@ -1577,6 +1578,7 @@ async function runUser(db, uid, subs, now, rng) {
 		workouts: recentWork,
 		activity: me.activity.filter((r) => r.date >= since)
 	});
+	const pushUps = toLogRows({ workouts: me.workouts.filter((r) => r.date >= since && r.split === "Push-ups") });
 	const workouts = recentWork.map((r) => ({
 		id: "",
 		date: r.date,
@@ -1590,7 +1592,7 @@ async function runUser(db, uid, subs, now, rng) {
 	const events = ev.data ?? [];
 	for (const e of events) {
 		if (e.logged_after !== null || Date.parse(e.sent_at) + 120 * MIN_MS > nowMs) continue;
-		const won = rewardFor(e.sent_at, e.goal, logs, tz);
+		const won = rewardFor(e.sent_at, e.goal, e.goal === "workout" ? logs : [...logs, ...pushUps], tz);
 		const up = await db.from("notification_events").update({ logged_after: won }).eq("id", e.id).eq("user_id", uid).is("logged_after", null);
 		if (up.error) throw new Error(`logged_after: ${up.error.message}`);
 		e.logged_after = won;
@@ -1613,6 +1615,8 @@ async function runUser(db, uid, subs, now, rng) {
 	const day = {
 		tz,
 		logs,
+		pushUps,
+		resting: hasPlan(uid) && plannedRest(today) || me.rest.has(today),
 		workouts,
 		sends,
 		counts: streak.todayCounts,

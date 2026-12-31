@@ -374,7 +374,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
   const ADDED_KEY = userKey('added', api.uid) // date -> exercise names he added to that day, this phone only
   const rows = useSyncExternalStore(api.sets.subscribe, api.sets.rows)
   const [error, setError] = useState('')
-  const [override, setOverride] = useState<SplitName | null>(null)
+  const [choice, setChoice] = useState<{ date: string; split: SplitName } | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   const [edit, setEdit] = useState<WSet | null>(null)
   const [, setEditing] = useState(false)
@@ -396,6 +396,9 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
   const [kept, setClock] = useState<Clock | null>(() => readJson<Clock | null>(CLOCK_KEY, null))
   // Over midnight a running workout keeps its own day, so its sets and plan stay together.
   const today = workoutDay(kept)
+  // His pick is for that day only: the app can stay open for days.
+  const override = choice?.date === today ? choice.split : null
+  const setOverride = (split: SplitName | null) => setChoice(split && { date: today, split })
   const clock = kept?.date === today ? kept : null
   const timeNow = () => (today === localDate() ? localTime() : '23:59') // after midnight: last of that day
   const [times, setTimes] = useState<SessionTimes>(() => readJson<SessionTimes>(SESSIONS_KEY, {}))

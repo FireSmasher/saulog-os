@@ -75,6 +75,7 @@ export const demoApi: KainApi = {
   writeCache: () => {},
   snaps: {
     send: () => new Promise((r) => setTimeout(r, 1500)),
+    unsend: async () => {},
     // ?demo&day=new: what is waiting. Without it his dinner has just logged itself.
     open: async () => {
       const today = localDate()

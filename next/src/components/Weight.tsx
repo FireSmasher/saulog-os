@@ -65,6 +65,8 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
 
   useEffect(() => {
     void sync()
+    window.addEventListener('online', sync) // a weigh-in from offline goes up right away
+    return () => window.removeEventListener('online', sync)
   }, [sync])
 
   function openForm() {

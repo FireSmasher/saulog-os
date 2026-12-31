@@ -31,7 +31,7 @@ const days = (n) => (n === 1 ? "day" : "days")
 
 async function load() {
   try {
-    const req = new Request(WIDGET_URL.replace(/\/+$/, "") + "?t=" + encodeURIComponent(WIDGET_CODE))
+    const req = new Request(WIDGET_URL.replace(/\/+$/, "") + "?t=" + encodeURIComponent(WIDGET_CODE) + "&z=" + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || ""))
     req.timeoutInterval = 10
     const data = await req.loadJSON()
     if (req.response.statusCode !== 200 || typeof data.streak !== "number") throw new Error("bad")

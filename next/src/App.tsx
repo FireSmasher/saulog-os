@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } 
 import type { Session } from '@supabase/supabase-js'
 import { rememberedEmail, saveGoal, supabase } from './lib/supabase'
 import { clearCache, deleteLog, deleteLogs, loadKain, logAgain, markRestDay, readCache, writeCache } from './lib/food'
-import { confirmSnap, dropSnap, logsBetween, mealPhotos, openSnaps, saveMeal, snapMeal } from './lib/capture'
+import { confirmSnap, dropSnap, logsBetween, mealPhotos, openSnaps, saveMeal, snapMeal, unsendSnap } from './lib/capture'
 import { orReload } from './lib/fresh'
 import { TabBar, type Tab } from './components/TabBar'
 import { hasUnsent, Kain, type KainApi, type ToastAction } from './components/Kain'
@@ -85,7 +85,7 @@ function useLiveApi(userId: string | undefined): KainApi | null {
             readCache: () => readCache(userId),
             writeCache: (d) => writeCache(userId, d),
             saveMeal,
-            snaps: { send: snapMeal, open: openSnaps, yes: confirmSnap, no: dropSnap, kept: mealPhotos },
+            snaps: { send: snapMeal, unsend: unsendSnap, open: openSnaps, yes: confirmSnap, no: dropSnap, kept: mealPhotos },
             logsBetween,
             deleteLogs,
             markRestDay,

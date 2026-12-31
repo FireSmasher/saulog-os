@@ -78,3 +78,16 @@ test('another joke every day, and every line fits a phone', () => {
       assert.ok(full(body).length <= 110 && !/\{|\u2014/.test(full(title + body)), `${kind}: ${body}`)
     }
 })
+
+test('a rest day has no gym alert', () => {
+  assert.deepEqual(run(day({ counts: true, resting: true, workouts: lifts(WED) })).out, [])
+})
+
+test('push-ups answer the alerts, so they never lead to a goodbye', () => {
+  let d = day({ logs: eats('2026-12-26'), pushUps: Array.from({ length: 8 }, (_, i) => ({ goal: 'workout' as const, date: addDays('2026-12-26', i), time: '23:50' })) })
+  for (let i = 0; i < 8; i++) {
+    const r = run(d, addDays('2026-12-26', i))
+    assert.ok(r.out.some((l) => /last1/.test(l)) && !r.out.some((l) => /giveup/.test(l)), `day ${i}: ${r.out}`)
+    d = { ...d, sends: r.sends }
+  }
+})

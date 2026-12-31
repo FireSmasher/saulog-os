@@ -143,17 +143,6 @@
 
 /* ---------- Body map ---------- */
 
-/* The body stands small beside the words; the list below has the room. */
-.plan-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.plan-line p {
-  margin: 4px 0 0;
-}
-
 .bodymap {
   display: flex;
   justify-content: center;

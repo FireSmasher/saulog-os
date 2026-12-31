@@ -25,7 +25,7 @@ import { JustLogged } from './Rewards'
 import { BigDay, DayMoment, flameClass, StreakPage } from './Streak'
 import { HoldButton, Count, MoodPic, SaveLabel, tickTime, Wheel, type Saving } from './Moves'
 import { itemFromRow, newKey, remembered, toRow, type DraftRow, type MealRow, type PlateItem } from '../lib/plate'
-import type { confirmSnap, dropSnap, KeptPhoto, logsBetween, mealPhotos, openSnaps, saveMeal, Snap, snapMeal } from '../lib/capture'
+import type { confirmSnap, dropSnap, KeptPhoto, logsBetween, mealPhotos, openSnaps, saveMeal, Snap, snapMeal, unsendSnap } from '../lib/capture'
 import { orReload } from '../lib/fresh'
 import { saveOnce } from '../lib/save-once'
 import { hasPlan, startsOn } from '../lib/buhat'
@@ -49,7 +49,7 @@ export type KainApi = {
   writeCache: (data: KainData) => void
   saveMeal: typeof saveMeal
   // Take a photo: it logs itself once the foods are read. Photos his Mac found wait for a Yes.
-  snaps: { send: typeof snapMeal; open: typeof openSnaps; yes: typeof confirmSnap; no: typeof dropSnap; kept: typeof mealPhotos }
+  snaps: { send: typeof snapMeal; unsend: typeof unsendSnap; open: typeof openSnaps; yes: typeof confirmSnap; no: typeof dropSnap; kept: typeof mealPhotos }
   logsBetween: typeof logsBetween
   deleteLogs: (ids: string[]) => Promise<void>
   markRestDay: (date: string) => Promise<void>
@@ -105,7 +105,7 @@ type Sheet =
 
 // The meal he has open: logged rows, or a photo that is not logged yet.
 // Photos on their way. Outside the page, so a look at the gym does not lose one.
-type Unsent = { file: File; photo: string; date: string; time: string; failed?: boolean }
+type Unsent = { id: string; file: File; photo: string; date: string; time: string; failed?: boolean }
 let unsent: Unsent[] = []
 export const hasUnsent = () => unsent.length > 0
 
@@ -208,11 +208,11 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   // The photo goes off and the screen is free: the meal is logged the next time he opens the app.
   async function snap(file: File, again?: Unsent) {
     setCapture(null)
-    const s: Unsent = again ?? { file, photo: URL.createObjectURL(file), date: localDate(), time: localTime() }
+    const s: Unsent = again ?? { id: crypto.randomUUID(), file, photo: URL.createObjectURL(file), date: localDate(), time: localTime() }
     const show = (list: Unsent[]) => setSending((unsent = list))
     show([...unsent.filter((x) => x.file !== file), { ...s, failed: false }])
     try {
-      await api.snaps.send(file, s.date, s.time)
+      await api.snaps.send(file, s.date, s.time, s.id)
       forget(s)
       await api.snaps.open().then(showSnaps, () => {})
     } catch {
@@ -226,7 +226,22 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     URL.revokeObjectURL(s.photo)
   }
 
-  const showSnaps = (l: Snap[]) => setSnaps(l.filter((s) => !settled.current.has(s.id)))
+  async function unsend(s: Unsent) {
+    settled.current.add(s.id)
+    try {
+      await api.snaps.unsend(s.id, s.date, s.time)
+      forget(s)
+    } catch {
+      settled.current.delete(s.id)
+      onToast('Not removed. Check your internet.')
+    }
+  }
+
+  const showSnaps = (l: Snap[]) => {
+    setSnaps(l.filter((s) => !settled.current.has(s.id)))
+    // It said not sent, but it arrived and is read.
+    for (const u of unsent) if (u.failed && l.some((s) => s.id === u.id && s.rows)) forget(u)
+  }
 
   const keepPhoto = (s: Snap, rows: FoodLog[]) =>
     s.photo && rows.length && setKept((k) => [{ id: s.id, path: s.path, photo: s.photo, logs: rows.map((r) => r.id) }, ...k])
@@ -256,7 +271,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   useEffect(() => {
     if (!data) return
     for (const s of snaps) {
-      if (!s.own || !s.rows?.length || settled.current.has(s.id)) continue
+      if (!s.own || !s.rows?.length || settled.current.has(s.id) || unsent.some((u) => u.id === s.id)) continue
       const rows = remembered(s.rows, data.history)
       const known = rows.some((x, i) => x.grams !== s.rows![i].grams)
       void settle(s, rows).then((ok) => {
@@ -423,6 +438,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     try {
       const fresh = await api.load(localDate())
       setData(fresh)
+      setEdits((n) => n + 1) // an open month page gets new photo links
       lastLoad.current = Date.now()
       setError('')
       api.writeCache(fresh)
@@ -675,7 +691,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
 
   const kcalTarget = data.targets?.kcal ?? 0
   const proteinTarget = data.targets?.protein ?? 0
-  const waiting = snaps.filter((s) => !s.rows?.length)
+  const waiting = snaps.filter((s) => !s.rows?.length && !sending.some((u) => u.id === s.id))
   // The photo he taps grows into the page, where the phone can do that.
   const openLogs = (logs: FoodLog[], pic?: KeptPhoto, pick?: string) => {
     const show = () => setOpen({ rows: logs, logs, pic, pick, date: logs[0].date, time: logs[0].time })
@@ -818,7 +834,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
                     <button className="link-btn" onClick={() => void snap(s.file, s)}>
                       Try again
                     </button>
-                    <button className="link-btn" onClick={() => forget(s)}>
+                    <button className="link-btn" onClick={() => void unsend(s)}>
                       Remove
                     </button>
                   </div>

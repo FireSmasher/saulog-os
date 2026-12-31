@@ -1,7 +1,7 @@
 // What the widget script gets: plain numbers and words, worked out here so the script only draws.
 import { addDays, meals, totals, week, type FoodLog } from './day.ts'
 import { MOOD_LINES, MOODS, moodOf, pickLine } from './mood.ts'
-import { plannedRest, todaySplit, workedToday, GUIDE, PUSHUPS, type WorkoutRow } from './buhat.ts'
+import { plannedRest, todaySplit, workedToday, FRESH_START, GUIDE, PUSHUPS, type WorkoutRow } from './buhat.ts'
 import { streakOf } from './rewards.ts'
 
 export const BOARD_DAYS = 168
@@ -81,7 +81,7 @@ export function widgetData(p: Input) {
     setsThisWeek: weekRows.reduce((n, r) => n + r.sets.length, 0),
     week: days.map(({ letter, date }) => ({ letter, streak: counted(date), ice: s.frozen.has(date), food: p.food.has(date), gym: moved.has(date), today: date === today })),
     // One letter a day, oldest first: 1 counted, f saved by a freeze, 0 missed.
-    board: Array.from({ length: BOARD_DAYS }, (_, i) => addDays(today, i - BOARD_DAYS + 1)).map((d) => (counted(d) ? '1' : s.frozen.has(d) ? 'f' : '0')).join(''),
+    board: Array.from({ length: BOARD_DAYS }, (_, i) => addDays(today, i - BOARD_DAYS + 1)).map((d) => (p.plan && d < FRESH_START ? '0' : counted(d) ? '1' : s.frozen.has(d) ? 'f' : '0')).join(''),
   }
 }
 export type WidgetData = ReturnType<typeof widgetData>

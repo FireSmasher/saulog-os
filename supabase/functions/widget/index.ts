@@ -1,5 +1,5 @@
 // Supabase Edge Function: widget (Saulog OS / Apoy). Feeds the Scriptable streak widget.
-// GET ?t=<token>. The token is hashed (sha256 hex) and looked up in widget_tokens with the
+// GET ?t=<token>&z=<time zone of the phone, optional>. The token is hashed (sha256 hex) and looked up in widget_tokens with the
 // service role. Only that person's rows are read. The reply holds his numbers of today and this
 // week and a link to his last meal photo that dies after an hour. A wrong or missing token gets
 // an empty 404.
@@ -34,11 +34,20 @@ async function sha256Hex(text: string): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+function validTz(tz: string | null): string | undefined {
+  try {
+    return tz ? new Intl.DateTimeFormat('en-GB', { timeZone: tz }).resolvedOptions().timeZone : undefined
+  } catch {
+    return undefined
+  }
+}
+
 const notFound = () => new Response(null, { status: 404 })
 
 Deno.serve(async (req) => {
   if (req.method !== 'GET') return notFound()
-  const token = new URL(req.url).searchParams.get('t') ?? ''
+  const asked = new URL(req.url).searchParams
+  const token = asked.get('t') ?? ''
   if (!/^[0-9a-f]{64}$/.test(token)) return notFound()
 
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
@@ -50,9 +59,9 @@ Deno.serve(async (req) => {
   const userId = row.user_id as string
 
   const { data: settings } = await db.from('user_settings').select('timezone').eq('user_id', userId).maybeSingle()
-  // No setting: the time zone of his newest phone, the same as the alerts (nudge).
+  // First what the phone itself says. No setting: the time zone of his newest phone, the same as the alerts (nudge).
   const { data: phone } = await db.from('push_subscriptions').select('tz').eq('user_id', userId).order('created_at', { ascending: false }).limit(1).maybeSingle()
-  const now = localNow((settings?.timezone as string | undefined) || (phone?.tz as string | undefined) || DEFAULT_TZ)
+  const now = localNow(validTz(asked.get('z')) || (settings?.timezone as string | undefined) || (phone?.tz as string | undefined) || DEFAULT_TZ)
 
   // Dates only, newest 800 days, paged because the API returns at most 1000 rows a call.
   async function dates(table: string, kind?: string): Promise<Set<string>> {

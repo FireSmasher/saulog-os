@@ -48,8 +48,9 @@ Deno.serve(async (req) => {
     auth: { persistSession: false },
   })
   const box = db.storage.from('meal-photos')
+  // upsert: a photo sent again under the same id replaces its job.
   const put = (name: string, data: unknown) =>
-    box.upload('jobs/' + name, JSON.stringify(data), { contentType: 'application/json', cacheControl: '0' })
+    box.upload('jobs/' + name, JSON.stringify(data), { contentType: 'application/json', cacheControl: '0', upsert: true })
   const take = async (name: string) => {
     const { data } = await box.download('jobs/' + name)
     await box.remove(['jobs/' + name])

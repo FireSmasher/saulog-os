@@ -778,7 +778,7 @@ function widgetData(p) {
 			gym: moved.has(date),
 			today: date === today
 		})),
-		board: Array.from({ length: 168 }, (_, i) => addDays(today, i - 168 + 1)).map((d) => counted(d) ? "1" : s.frozen.has(d) ? "f" : "0").join("")
+		board: Array.from({ length: 168 }, (_, i) => addDays(today, i - 168 + 1)).map((d) => p.plan && d < "2027-01-01" ? "0" : counted(d) ? "1" : s.frozen.has(d) ? "f" : "0").join("")
 	};
 }
 // ../supabase/functions/widget/index.ts
@@ -806,10 +806,18 @@ async function sha256Hex(text) {
 	const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
 	return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+function validTz(tz) {
+	try {
+		return tz ? new Intl.DateTimeFormat("en-GB", { timeZone: tz }).resolvedOptions().timeZone : void 0;
+	} catch {
+		return;
+	}
+}
 const notFound = () => new Response(null, { status: 404 });
 Deno.serve(async (req) => {
 	if (req.method !== "GET") return notFound();
-	const token = new URL(req.url).searchParams.get("t") ?? "";
+	const asked = new URL(req.url).searchParams;
+	const token = asked.get("t") ?? "";
 	if (!/^[0-9a-f]{64}$/.test(token)) return notFound();
 	const db = createClient(Deno.env.get("SUPABASE_URL"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
 	const { data: row } = await db.from("widget_tokens").select("user_id").eq("token_hash", await sha256Hex(token)).maybeSingle();
@@ -817,7 +825,7 @@ Deno.serve(async (req) => {
 	const userId = row.user_id;
 	const { data: settings } = await db.from("user_settings").select("timezone").eq("user_id", userId).maybeSingle();
 	const { data: phone } = await db.from("push_subscriptions").select("tz").eq("user_id", userId).order("created_at", { ascending: false }).limit(1).maybeSingle();
-	const now = localNow(settings?.timezone || phone?.tz || DEFAULT_TZ);
+	const now = localNow(validTz(asked.get("z")) || settings?.timezone || phone?.tz || DEFAULT_TZ);
 	async function dates(table, kind) {
 		const out = /* @__PURE__ */ new Set();
 		const since = addDays(now.date, -800);

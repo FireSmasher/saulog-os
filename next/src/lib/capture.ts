@@ -136,21 +136,36 @@ async function saveThumb(photo: Photo, date: string, time: string, logIds: strin
 // Sends the photo off and returns. His Mac reads it and food-parse saves a draft, also when the
 // app is closed. A food_photos row with no log_ids is open: his own photos log on the next open of
 // the app, the ones his Mac found in his library wait for a Yes. The file name says which is which.
-export async function snapMeal(file: File, date: string, time: string): Promise<void> {
+// The id stays the same when he tries again, so a reply that got lost never logs a meal twice.
+const snapPath = async (id: string, date: string, time: string) => `${await myId()}/${date}/${time.replace(':', '')}-app-${id.slice(0, 8)}.jpg`
+
+export async function snapMeal(file: File, date: string, time: string, id: string): Promise<void> {
   const photo = await preparePhoto(file)
   URL.revokeObjectURL(photo.preview)
-  const id = crypto.randomUUID()
-  const path = `${await myId()}/${date}/${time.replace(':', '')}-app-${id.slice(0, 8)}.jpg`
+  const path = await snapPath(id, date, time)
   const up = await supabase.storage.from('meal-photos').upload(path, photo.thumb, { contentType: 'image/jpeg' })
-  if (up.error) throw up.error
-  const row = await supabase.from('food_photos').insert({ id, date, time, path })
+  if (up.error && !/exists/i.test(up.error.message)) throw up.error // there from the try before
+  const row = await supabase.from('food_photos').upsert({ id, date, time, path }, { onConflict: 'id', ignoreDuplicates: true })
   if (row.error) throw row.error
   const { error } = await supabase.functions.invoke('food-parse', { body: { image: photo.ai, log: id } })
   if (error) {
-    await dropSnap({ id, path })
-    throw error
+    // Nothing to drop: it did arrive, and its meal is logged.
+    if (await dropUnsent(id, path)) throw error
   }
 }
+
+// false: there was no open row. A photo whose meal is logged stays.
+async function dropUnsent(id: string, path: string): Promise<boolean> {
+  const { data, error } = await supabase.from('food_photos').delete().eq('id', id).eq('log_ids', '{}').select('id')
+  if (error) throw error
+  if (!data.length) return false
+  // Waits: a new try uses the same file name.
+  await supabase.storage.from('meal-photos').remove([path, await draftPath(id)])
+  return true
+}
+
+// Remove on a photo that shows as not sent: a part of it may have arrived.
+export const unsendSnap = async (id: string, date: string, time: string): Promise<void> => void (await dropUnsent(id, await snapPath(id, date, time)))
 
 // A photo link works for an hour. The same link is given again for 50 minutes, so photos do not
 // reload on every refresh, and then a new one, so a dead link is rare.

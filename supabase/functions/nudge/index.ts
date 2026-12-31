@@ -33,7 +33,7 @@ import { dailyAlert, friendNewsOk, type Day } from '../../../next/src/lib/alerts
 import { POOL } from '../../../next/src/lib/nudge-messages.ts'
 import { MILESTONES, dayXp, moveXp, rewards, summarise } from '../../../next/src/lib/rewards.ts'
 import { addDays } from '../../../next/src/lib/day.ts'
-import { hasPlan, PUSHUPS, type WorkoutRow } from '../../../next/src/lib/buhat.ts'
+import { hasPlan, plannedRest, PUSHUPS, type WorkoutRow } from '../../../next/src/lib/buhat.ts'
 
 // Same subject the old push-daily used (the app's own public address).
 const SUBJECT = 'https://firesmasher.github.io/saulog-os/next/'
@@ -272,6 +272,7 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
   const recentWork = me.workouts.filter((r) => r.date >= since && r.split !== PUSHUPS) // push-ups alone are not a gym session
   const recentAct = me.activity.filter((r) => r.date >= since)
   const logs: LogRow[] = toLogRows({ food: recentFood, workouts: recentWork, activity: recentAct })
+  const pushUps: LogRow[] = toLogRows({ workouts: me.workouts.filter((r) => r.date >= since && r.split === PUSHUPS) })
   const workouts: WorkoutRow[] = recentWork.map((r) => ({ id: '', date: r.date, time: r.time, split: r.split, exercise: '', sets: [] }))
 
   const ev = await db
@@ -286,7 +287,7 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
   // Rewards first: every push whose 2 h window is over gets logged_after filled in.
   for (const e of events) {
     if (e.logged_after !== null || Date.parse(e.sent_at) + SUCCESS_WINDOW_MIN * MIN_MS > nowMs) continue
-    const won = rewardFor(e.sent_at, e.goal as Goal, logs, tz)
+    const won = rewardFor(e.sent_at, e.goal as Goal, e.goal === 'workout' ? logs : [...logs, ...pushUps], tz)
     const up = await db.from('notification_events').update({ logged_after: won }).eq('id', e.id).eq('user_id', uid).is('logged_after', null)
     if (up.error) throw new Error(`logged_after: ${up.error.message}`)
     e.logged_after = won
@@ -306,6 +307,8 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
   const day: Day = {
     tz,
     logs,
+    pushUps,
+    resting: (hasPlan(uid) && plannedRest(today)) || me.rest.has(today),
     workouts,
     sends,
     counts: streak.todayCounts,

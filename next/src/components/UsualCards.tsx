@@ -6,11 +6,20 @@ import { shortName } from './Meal'
 
 type Props = { title: string; around?: string; foods: Usual[]; onLog: (u: Usual) => void }
 
+// After a tap the next food slides under his finger: a double tap must not log that one too.
+// Outside the component: the next meal of the day mounts it anew.
+let tapped = 0
+
 // The foods he usually has at this meal, one card each to swipe. One tap logs it
 // (option B, Edwin 1 Jan 2027).
 export function UsualCards({ title, around, foods, onLog }: Props) {
   const box = useRef<HTMLUListElement>(null)
   const [at, setAt] = useState(0)
+  function log(u: Usual) {
+    if (Date.now() - tapped < 600) return
+    tapped = Date.now()
+    onLog(u)
+  }
   const now = Math.min(at, foods.length - 1)
   const card = (i: number) => box.current?.children[i] as HTMLElement | undefined
   const go = (i: number) => box.current?.scrollTo({ left: card(i)!.offsetLeft - card(0)!.offsetLeft, behavior: calm() ? 'auto' : 'smooth' })
@@ -52,7 +61,7 @@ export function UsualCards({ title, around, foods, onLog }: Props) {
             </p>
             <div>
               <span className="small muted">1 tap</span>
-              <button className="btn" aria-label={`Log ${shortName(u.name)}, ${fmt(u.grams)} g`} onClick={() => onLog(u)}>
+              <button className="btn" aria-label={`Log ${shortName(u.name)}, ${fmt(u.grams)} g`} onClick={() => log(u)}>
                 <PlusIcon />
                 Log it
               </button>

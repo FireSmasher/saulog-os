@@ -45,3 +45,10 @@ test('widget: the rest days of the plan are not a friend\'s', () => {
   assert.notEqual(widgetData(p).gym, 'Rest day')
   assert.equal(widgetData({ ...p, plan: true }).gym, 'Rest day')
 })
+
+test('widget: his board is empty before 1 January 2027, a friend keeps the old squares', () => {
+  const p = { ...base, today: '2027-01-01', food: new Set(['2026-12-30', '2026-12-31', '2027-01-01']), workouts: new Set<string>(), foodRows: [], workoutRows: [] }
+  const lit = (s: string) => s.split('1').length - 1
+  assert.deepEqual([widgetData({ ...p, plan: true }).streak, lit(widgetData({ ...p, plan: true }).board)], [1, 1])
+  assert.equal(lit(widgetData({ ...p, plan: false }).board), 3)
+})

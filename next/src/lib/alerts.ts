@@ -17,6 +17,8 @@ const GAP_MS = 60 * 60_000
 export type Day = {
   tz: string
   logs: LogRow[]
+  pushUps?: LogRow[] // an answer to an alert, but not a gym session
+  resting?: boolean // a rest day of his plan, or one he marked: no gym alert
   workouts: WorkoutRow[]
   sends: SentPush[]
   counts: boolean // today counts for the streak
@@ -31,7 +33,7 @@ function look(d: Day, now: Date) {
   const sends = d.sends.map((s) => ({ ...s, at: Date.parse(s.sent_at) })).filter((s) => s.at <= now.getTime())
   const today = sends.filter((s) => zoned(s.at, d.tz).date === date)
   const sent = (kind: string) => today.some((s) => s.template_id.startsWith(`${ALERT_ID}${kind}.`))
-  const lastLog = Math.max(-Infinity, ...d.logs.map((l) => instantOf(l.date, l.time, d.tz)).filter((t) => t <= now.getTime()))
+  const lastLog = Math.max(-Infinity, ...[...d.logs, ...(d.pushUps ?? [])].map((l) => instantOf(l.date, l.time, d.tz)).filter((t) => t <= now.getTime()))
   const ignored = sends.filter((s) => s.at > lastLog && s.goal !== 'friend')
   const first = Math.min(...ignored.map((s) => s.at))
   return {
@@ -74,7 +76,7 @@ export function dailyAlert(d: Day, now: Date): Alert | null {
     return minute >= at && minute < at + 90
   }
   const had = new Set(d.logs.filter((l) => l.date === date).map((l) => l.goal))
-  if (!had.has('workout') && !sent('gym') && due('workout') && workoutDue(trainingDays(d.workouts, date), date)) return say('gym', 'workout')
+  if (!d.resting && !had.has('workout') && !sent('gym') && due('workout') && workoutDue(trainingDays(d.workouts, date), date)) return say('gym', 'workout')
   if (d.counts) return null
   // A meal he hardly ever eats gets no alert.
   const foodDays = new Set(d.logs.filter((l) => (MEAL_GOALS as readonly string[]).includes(l.goal)).map((l) => l.date)).size

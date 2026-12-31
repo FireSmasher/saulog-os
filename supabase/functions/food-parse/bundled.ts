@@ -222,7 +222,8 @@ Deno.serve(async (req) => {
 	const box = db.storage.from("meal-photos");
 	const put = (name, data) => box.upload("jobs/" + name, JSON.stringify(data), {
 		contentType: "application/json",
-		cacheControl: "0"
+		cacheControl: "0",
+		upsert: true
 	});
 	const take = async (name) => {
 		const { data } = await box.download("jobs/" + name);

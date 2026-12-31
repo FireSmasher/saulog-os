@@ -936,5 +936,14 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 - Push-ups: `workout_logs`, exercise "Push-Ups", split "Push-ups", one set per save with its time. No schema change. They never start the workout clock, move the rotation, or count as a gym session.
 - Weight and sets show the time Save was pressed.
 - Six workout cards. Only Full Body, Upper, Lower rotate. Legs is copied from Nippard's LIFTS.json, which says Push and Pull start in February and Legs in March.
-- `nudge` and `widget` have new `bundled.ts` files that are NOT deployed. Until they are pasted in Supabase, push-ups alone count as a gym day in the alerts and the widget.
+- `nudge` and `widget` were deployed from commit df4a0a7 on 1 Jan 2027 and read back as identical.
 - Fresh start (Edwin, 1 Jan 2027: "start from this year of 2027 now", he picked "Pages, streak and points"): `FRESH_START` and `startsOn` in `next/src/lib/buhat.ts`. His streak, points, level, past workouts, food calendar and weight chart begin on 1 Jan 2027. His account only, friends keep theirs. Nothing is deleted; old sets still give his last weights. "Your year in food" (2026 look back) and the seven-day strip are not cut.
+
+## UPDATE 1 Jan 2027, last: holes found by a fresh check, closed
+
+- Edwin: "release a verifier with fresh context after everything is done and then implement the found loop and holes".
+- A workout he picks by hand is for that day only.
+- Alerts: push-ups count as an answer (no goodbye message), still not as a gym session. No gym alert on a rest day.
+- Meal photo: one id per photo, also on Try again, so a lost reply never logs a meal twice. Remove also clears the part that arrived. Needs `food-parse` with `upsert` on its jobs.
+- "Log it" ignores a second tap for 0.6 s. The month page gets new photo links on refresh. Weight goes up when the phone is online again.
+- Widget: his board is empty before 2027. The script sends the phone's time zone as `z`; an old script without it works as before.
