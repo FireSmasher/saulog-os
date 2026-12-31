@@ -944,7 +944,7 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 - Edwin: "release a verifier with fresh context after everything is done and then implement the found loop and holes".
 - A workout he picks by hand is for that day only.
 - Alerts: push-ups count as an answer (no goodbye message), still not as a gym session. No gym alert on a rest day.
-- Meal photo: one id per photo, also on Try again, so a lost reply never logs a meal twice. Remove also clears the part that arrived. `food-parse` has a matching change (`upsert` on its jobs) that is NOT deployed, it waits for Edwin's yes. Until then Try again can fail while the first job is still in the queue.
+- Meal photo: one id per photo, also on Try again, so a lost reply never logs a meal twice. Remove also clears the part that arrived. `food-parse` has the matching change (`upsert` on its jobs), deployed from 0a9245f on 1 Jan after Edwin's "Put it live", read back as identical; the Mac's next check-in answered 200.
 - "Log it" ignores a second tap for 0.6 s. The month page gets new photo links on refresh. Weight goes up when the phone is online again.
 - Widget: his board is empty before 2027. The script sends the phone's time zone as `z`; an old script without it works as before.
 - Live from commit 0a9245f: the app, `nudge` and `widget`, both read back as identical. The timed alerts run of 00:45 on 1 Jan answered 200.
