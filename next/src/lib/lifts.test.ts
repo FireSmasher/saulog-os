@@ -3,14 +3,12 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { SPLITS } from './buhat.ts'
-import { LIFT_GROUPS, LIFTS } from './lifts.ts'
+import { LIFTS } from './lifts.ts'
 
 const SOURCE = `${homedir()}/Documents/Agents/Nippard/02_TRAINING/LIFTS.json`
 
-test('January workouts first, and every workout is listed once', () => {
-  assert.deepEqual(LIFT_GROUPS[0].names, ['Lower', 'Full Body', 'Upper'])
-  assert.deepEqual(LIFT_GROUPS.flatMap((g) => g.names).sort(), Object.keys(LIFTS).sort())
-  for (const s of SPLITS) assert.ok(s in LIFTS, `${s} has no plan to open`)
+test('every workout in the tracker has a plan', () => {
+  for (const s of SPLITS) assert.ok(s in LIFTS, `${s} has no plan`)
 })
 
 test('every exercise has sets, rest and a cue, every workout a note', () => {

@@ -433,12 +433,6 @@ button.list-end {
   }
 }
 
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .ask {
-    background: var(--surface) !important;
-  }
-}
-
 /* ---------- Toast ---------- */
 
 .toast {
@@ -740,15 +734,6 @@ button.list-end {
   pointer-events: none;
 }
 
-.hero-top {
-  position: absolute;
-  z-index: 2;
-  inset: calc(env(safe-area-inset-top) + var(--pad-top)) 0 auto;
-  color: #fff;
-  text-align: center;
-  pointer-events: none;
-}
-
 /* Flame and number, no pill around it. */
 .streak {
   display: flex;
@@ -769,35 +754,6 @@ button.list-end {
 .streak svg {
   width: 19px;
   height: 19px;
-}
-
-.hero-top .streak {
-  position: absolute;
-  top: -7px;
-  right: 18px;
-}
-
-.ask {
-  position: relative;
-  z-index: 3;
-  margin: -84px 16px 0;
-  padding: 18px;
-  border-radius: var(--r-card);
-  background: var(--surface);
-  box-shadow: var(--shadow-card);
-}
-
-/* Frosted over the photo, solid enough to read on any picture. */
-@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  .ask {
-    background: var(--frost);
-    -webkit-backdrop-filter: blur(26px) saturate(1.3);
-    backdrop-filter: blur(26px) saturate(1.3);
-  }
-}
-
-.ask p {
-  margin: 4px 0 14px;
 }
 
 .line {
@@ -825,32 +781,6 @@ button.list-end {
 
 .answers .btn {
   padding: 0 8px;
-}
-
-.day-line {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.day-line p {
-  margin: 0;
-}
-
-.day-line .muted {
-  margin-top: 4px;
-}
-
-.day-line > :last-child {
-  text-align: right;
-}
-
-.day-line b {
-  font: var(--t-section);
-  letter-spacing: var(--t-card-title-track);
-  font-variant-numeric: tabular-nums;
 }
 
 .meal {
@@ -886,16 +816,6 @@ button.list-end {
 
 .way-in {
   min-height: 56px;
-}
-
-.bar-meals {
-  display: flex;
-  gap: 3px;
-  height: 12px;
-}
-
-.bar-meals i {
-  background: var(--ink);
 }
 
 .usual {

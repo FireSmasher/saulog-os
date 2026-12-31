@@ -1,6 +1,6 @@
 // The workout clock across midnight and across devices, and the row it sends to
 // workout_sessions. Pure: storage and network are passed in, so `npm test` covers it.
-import { clockActive, clockPaused, SPLITS, type Clock, type SplitName, type WorkoutRow } from './buhat.ts'
+import { clockActive, clockPaused, PUSHUPS, SPLITS, type Clock, type SplitName, type WorkoutRow } from './buhat.ts'
 import { addDays, localDate } from './day.ts'
 
 // One row per day. A field this device does not know is left out, never sent empty.
@@ -30,7 +30,7 @@ const splitOf = (rows: WorkoutRow[] | null, date: string) => rows?.filter((r) =>
 // A clock nobody finished: its workout ran until the last set of that day. No `end`, he never
 // pressed Finish. Null when that day has no sets.
 export function closeClock(c: Clock, rows: WorkoutRow[]): SessionTimes[string] | null {
-  const sets = rows.filter((r) => r.date === c.date).flatMap((r) => r.sets.map((s) => Date.parse(s.at ?? `${r.date}T${r.time}`)))
+  const sets = rows.filter((r) => r.date === c.date && r.split !== PUSHUPS).flatMap((r) => r.sets.map((s) => Date.parse(s.at ?? `${r.date}T${r.time}`)))
   if (!sets.length) return null
   const end = Math.max(c.start, ...sets)
   const stopped = { ...c, end, pauseAt: c.pauseAt !== null && c.pauseAt < end ? c.pauseAt : null }

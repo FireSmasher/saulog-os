@@ -11,6 +11,7 @@ type Props = {
   today: string
   history: FoodLog[] // the last weeks, always up to date
   kcalTarget: number
+  from: string // no month before this day's
   load: (from: string, to: string) => Promise<{ logs: FoodLog[]; photos: KeptPhoto[] }>
   onMeal: (logs: FoodLog[], photo?: KeptPhoto) => void
   onHold: (logs: FoodLog[], photo?: KeptPhoto) => void
@@ -25,7 +26,7 @@ const move = (ym: string, n: number) => {
 }
 
 // Any day of any month: a dot under each day he logged, tap one to see its meals.
-export function Month({ today, history, kcalTarget, load, onMeal, onHold, onClose }: Props) {
+export function Month({ today, history, kcalTarget, from, load, onMeal, onHold, onClose }: Props) {
   const [ym, setYm] = useState(today.slice(0, 7))
   const [day, setDay] = useState<string | null>(null)
   const [got, setGot] = useState<{ ym: string; logs: FoodLog[]; photos: KeptPhoto[] } | null>(null)
@@ -65,7 +66,7 @@ export function Month({ today, history, kcalTarget, load, onMeal, onHold, onClos
         <header className="header">
           <h1 className="header-title" aria-live="polite">{title}</h1>
           <div className="row">
-            <button className="icon-btn" aria-label="Month before" onClick={() => go(-1)}>
+            <button className="icon-btn" aria-label="Month before" disabled={ym <= from.slice(0, 7)} onClick={() => go(-1)}>
               <ChevronRightIcon className="flip" />
             </button>
             <button className="icon-btn" aria-label="Month after" disabled={ym >= today.slice(0, 7)} onClick={() => go(1)}>

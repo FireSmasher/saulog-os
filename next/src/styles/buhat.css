@@ -399,60 +399,6 @@
   font-size: 20px;
 }
 
-/* ---------- Plans ---------- */
-
-.plan-head {
-  scroll-margin-top: calc(env(safe-area-inset-top) + 20px);
-}
-
-.plan-head b {
-  font: var(--t-section);
-}
-
-.plan-body {
-  padding: 14px 0 20px;
-}
-
-.plan-note {
-  margin: 0 0 6px;
-  color: var(--ink2);
-}
-
-.plan-ex {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.plan-ex:last-child {
-  border-bottom: 0;
-}
-
-.plan-ex-top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  font: 600 16px/1.35 var(--font);
-}
-
-.plan-ex-top h3 {
-  margin: 0;
-  font: inherit;
-}
-
-.plan-ex-top b {
-  font-weight: 600;
-  text-align: right;
-  max-width: 50%;
-}
-
-.plan-ex .detail {
-  font: var(--t-small);
-}
-
 /* ---------- History ---------- */
 
 .day-body {

@@ -10,6 +10,7 @@ import {
   meals,
   nextCard,
   totals,
+  usualCards,
   usualFoods,
   week,
   type FoodLog,
@@ -22,19 +23,20 @@ import { MOODS, MOOD_LINES, moodOf, pickLine, type Mood } from '../lib/mood'
 import { headline } from '../lib/words'
 import { JustLogged } from './Rewards'
 import { BigDay, DayMoment, flameClass, StreakPage } from './Streak'
-import { Hold, HoldButton, Count, MoodPic, SaveLabel, tickTime, Wheel, type Saving } from './Moves'
+import { HoldButton, Count, MoodPic, SaveLabel, tickTime, Wheel, type Saving } from './Moves'
 import { itemFromRow, newKey, remembered, toRow, type DraftRow, type MealRow, type PlateItem } from '../lib/plate'
 import type { confirmSnap, dropSnap, KeptPhoto, logsBetween, mealPhotos, openSnaps, saveMeal, Snap, snapMeal } from '../lib/capture'
 import { orReload } from '../lib/fresh'
 import { saveOnce } from '../lib/save-once'
-import { hasPlan } from '../lib/buhat'
+import { hasPlan, startsOn } from '../lib/buhat'
 import { storedUser, userKey } from '../lib/user-store'
 import type { CaptureMode } from './Capture'
 // The capture screen (photo, voice, scanner, search) loads on first use; the service worker
 // precaches it, so it opens offline too.
 const Capture = lazy(() => orReload(() => import('./Capture'), hasUnsent).then((m) => ({ default: m.Capture })))
-import { CheckMeals, dayName, macros, MealPhoto, MealView, shortName } from './Meal'
+import { CheckMeals, dayName, MealView, shortName } from './Meal'
 import { DaySheet, MealList, Month } from './Month'
+import { UsualCards } from './UsualCards'
 import { CalendarIcon, CameraIcon, CheckIcon, ChevronRightIcon, FlameIcon, TypeIcon } from './Icons'
 import { FirstOpen, WeekPage, YearStory } from './Recap'
 import { AskAlerts } from './Reminder'
@@ -56,11 +58,11 @@ export type KainApi = {
 
 // Streak and XP from all his days: the server summary for old days, his live rows for the
 // last six weeks (so a save or an Undo shows at once).
-export function rewardsOf(d: KainData, today: string) {
+export function rewardsOf(d: KainData, today: string, plan = hasPlan(storedUser(localStorage))) {
   const cutoff = addDays(d.today, -HISTORY_DAYS)
   const days = [...d.days.filter((x) => x.date < cutoff), ...summarise(d.history)]
   return rewardsFrom({
-    plan: hasPlan(storedUser(localStorage)),
+    plan,
     days,
     workoutDays: new Set(d.workoutDays),
     restDays: new Set(d.restDays),
@@ -561,6 +563,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
       card,
       hist,
       usual: usualFoods(history, card.slot, today),
+      cards: usualCards(history, card.slot, today, localTime(now)),
     }
   }, [data, today, now, gone])
 
@@ -672,10 +675,6 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
 
   const kcalTarget = data.targets?.kcal ?? 0
   const proteinTarget = data.targets?.protein ?? 0
-  const picOf = (logs: FoodLog[]) => kept.find((p) => logs.some((l) => p.logs.includes(l.id)))
-  // The newest meal with a photo fills the top of the page.
-  const top = view.meals.findLast((m) => picOf(m.logs))
-  const topPic = top && picOf(top.logs)
   const waiting = snaps.filter((s) => !s.rows?.length)
   // The photo he taps grows into the page, where the phone can do that.
   const openLogs = (logs: FoodLog[], pic?: KeptPhoto, pick?: string) => {
@@ -691,7 +690,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   const over = kcalTarget > 0 && view.eaten.kcal > kcalTarget
   const proteinDone = proteinTarget > 0 && view.eaten.protein >= proteinTarget
   const strip = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6))
-  const bar = Math.max(kcalTarget, view.eaten.kcal)
+  const nextMeal = view.hist.find((h) => h.id === view.cards.slot)
 
   const sunday = new Date(`${today}T12:00`).getDay() === 0
   const newYear = today.slice(5) === '12-31' || today.slice(5) < '01-08'
@@ -699,7 +698,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     <>
       {recap === 'first' && <FirstOpen onClose={closeRecap} />}
       {recap === 'week' && <WeekPage today={today} history={view.history} photos={kept} workoutDays={data.workoutDays} onClose={closeRecap} />}
-      {recap === 'year' && <YearStory today={today} history={view.history} photos={kept} workoutDays={data.workoutDays} best={view.rewards.best} load={loadMonth} onClose={closeRecap} />}
+      {recap === 'year' && <YearStory today={today} history={view.history} photos={kept} workoutDays={data.workoutDays} best={today < '2027-01-08' ? rewardsOf(data, '2026-12-31', false).best : view.rewards.best /* 2026 keeps its own best streak */} load={loadMonth} onClose={closeRecap} />}
       {checking && found.length > 0 && !open && (
         <CheckMeals snaps={found} today={today} onAnswer={answer} onChange={(s) => setOpen({ rows: s.rows!, snap: s, pic: s, date: s.date, time: s.time })} onClose={() => setChecking(false)} />
       )}
@@ -742,7 +741,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   if (month)
     return (
       <>
-        <Month today={today} history={view.history} kcalTarget={kcalTarget} load={loadMonth} onMeal={openLogs} onHold={(logs, pic) => setHeld({ logs, pic })} onClose={() => setMonth(false)} />
+        <Month today={today} history={view.history} kcalTarget={kcalTarget} from={startsOn(storedUser(localStorage))} load={loadMonth} onMeal={openLogs} onHold={(logs, pic) => setHeld({ logs, pic })} onClose={() => setMonth(false)} />
         {pages}
       </>
     )
@@ -750,31 +749,37 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   return (
     <>
       {puller}
-      {top && topPic ? (
-        <Hold as="section" className="hero" aria-label={`${top.label}, ${top.time}`} onHold={() => setHeld({ logs: top.logs, pic: topPic })}>
-          <MealPhoto className="hero-photo" photo={topPic.photo} rows={top.logs} top={28} bottom={70} onPick={(id) => openLogs(top.logs, topPic, id)} />
-          <div className="hero-top">
-            <h1 className="header-title">{headline('logged', top.logs[0].id, top.label)}</h1>
-            {streak}
+      <header className="big">
+        {streak}
+        <h1>
+          <span className="big-number">
+            <Count value={kcalTarget > 0 ? Math.abs(kcalTarget - view.eaten.kcal) : view.eaten.kcal} />
+          </span>
+          <span className="big-label">{kcalTarget > 0 ? (over ? 'kcal over' : 'kcal left') : 'kcal eaten'}</span>
+        </h1>
+        {kcalTarget > 0 && (
+          <button className="link-btn goal-btn" aria-label={`of ${fmt(kcalTarget)} kcal. Change your calorie goal`} onClick={() => setGoal(kcalTarget)}>
+            of {fmt(kcalTarget)}
+          </button>
+        )}
+        {over && <p className="small muted">{headline('over', today)}</p>}
+      </header>
+      <dl className="stats" aria-label="Today">
+        <div>
+          <dt>eaten</dt>
+          <dd>{fmt(view.eaten.kcal)}</dd>
+        </div>
+        <div>
+          <dt>protein</dt>
+          <dd>{fmt(view.eaten.protein)} g</dd>
+        </div>
+        {proteinTarget > 0 && (
+          <div>
+            <dt>{proteinDone ? 'goal reached' : 'protein to go'}</dt>
+            <dd>{proteinDone ? <CheckIcon className="tick" /> : `${fmt(proteinTarget - view.eaten.protein)} g`}</dd>
           </div>
-          <div className="ask">
-            <div className="line">
-              <h2 className="card-title">
-                {top.label}, {top.time}
-              </h2>
-              <b className="card-title">{fmt(top.totals.kcal)} kcal</b>
-            </div>
-            <p>{macros(top.totals)}</p>
-            <div className="answers">
-              <button className="btn btn-out" onClick={() => openLogs(top.logs, topPic)}>
-                Change
-              </button>
-            </div>
-          </div>
-        </Hold>
-      ) : (
-        header
-      )}
+        )}
+      </dl>
 
       {error && <p className="small muted offline-note">No internet. This is your last saved day.{' '}
         <button className="link-btn" onClick={() => void refresh()}>
@@ -875,39 +880,9 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
       )}
       {view.logs.length > 0 && <AskAlerts />}
 
-      <section aria-label="Today">
-        <div className="day-line">
-          <div>
-            <p className="number">
-              <Count value={view.eaten.kcal} />
-            </p>
-            {kcalTarget > 0 ? (
-              <button className="link-btn goal-btn" aria-label={`of ${fmt(kcalTarget)} kcal eaten. Change your calorie goal`} onClick={() => setGoal(kcalTarget)}>
-                of {fmt(kcalTarget)} kcal eaten
-              </button>
-            ) : (
-              <p className="small muted">kcal eaten today</p>
-            )}
-          </div>
-          <div>
-            <b className="card-title">
-              {proteinDone && <CheckIcon className="tick" />}
-              {fmt(view.eaten.protein)}
-              {proteinTarget > 0 && ` of ${fmt(proteinTarget)}`} g
-            </b>
-            <p className="small muted">protein</p>
-          </div>
-        </div>
-        {bar > 0 && (
-          <div className="bar bar-meals" role="img" aria-label={view.meals.map((m) => `${m.label} ${fmt(m.totals.kcal)} kcal`).join(', ') || 'Nothing eaten yet'}>
-            {view.meals.map((m) => (
-              <i key={m.id} style={{ width: `${(m.totals.kcal / bar) * 100}%` }} />
-            ))}
-            {over && <u style={{ left: `${(kcalTarget / bar) * 100}%` }} />}
-          </div>
-        )}
-        {over && <p className="small muted">{headline('over', today)}</p>}
-      </section>
+      {view.cards.foods.length > 0 && (
+        <UsualCards key={`${today}-${view.cards.slot}`} title={nextMeal ? `Usual at ${nextMeal.label.toLowerCase()}` : 'Your usual foods'} around={nextMeal?.usual} foods={view.cards.foods} onLog={(u) => void logUsual([u])} />
+      )}
 
       <div>
         {!view.logs.length && !sending.length && !waiting.length && (
@@ -920,7 +895,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
             </button>
           </div>
         )}
-        <MealList logs={top ? view.logs.filter((l) => !top.logs.includes(l)) : view.logs} photos={kept} onMeal={openLogs} onHold={(logs, pic) => setHeld({ logs, pic })} />
+        <MealList logs={view.logs} photos={kept} onMeal={openLogs} onHold={(logs, pic) => setHeld({ logs, pic })} />
         <button className="list-row way-in" onClick={() => setMonth(true)}>
           <CalendarIcon />
           <b className="list-main">Other days</b>

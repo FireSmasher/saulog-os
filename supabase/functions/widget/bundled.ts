@@ -110,6 +110,7 @@ const PLAN_DAYS = [
 const PLAN_OWNER = 1361713682;
 const fingerprint = (id) => [...id].reduce((h, c) => h * 31 + c.charCodeAt(0) >>> 0, 7);
 const hasPlan = (uid) => fingerprint(uid) === PLAN_OWNER;
+const FRESH_START = "2027-01-01";
 const plannedRest = (date) => date > "2027-01-05" && date < PLAN_DAYS.at(-1) && !PLAN_DAYS.includes(date);
 const GUIDE = {
 	"Full Body": [
@@ -285,6 +286,38 @@ const GUIDE = {
 			sets: "2 x 10-12",
 			cue: ""
 		}
+	],
+	Legs: [
+		{
+			ex: "Leg Press",
+			sets: "3 x 8-10",
+			rest: 120,
+			cue: "Stop at any knee pain. No hack squat"
+		},
+		{
+			ex: "DB Romanian Deadlift",
+			sets: "2 x 10-12",
+			rest: 120,
+			cue: "Start 12 kg each hand. Flat back"
+		},
+		{
+			ex: "Leg Extension",
+			sets: "2 x 12-15",
+			rest: 0,
+			cue: "Lean the seat back"
+		},
+		{
+			ex: "Seated Leg Curl",
+			sets: "2 x 12-15",
+			rest: 90,
+			cue: "Slow on the way back"
+		},
+		{
+			ex: "Standing Calf Raise",
+			sets: "3 x 15-20",
+			rest: 60,
+			cue: "Pause at the bottom"
+		}
 	]
 };
 Object.values(GUIDE).flat().filter((it, i, all) => all.findIndex((x) => x.ex === it.ex) === i);
@@ -298,8 +331,10 @@ const SPLITS = [
 	"Upper",
 	"Lower",
 	"Push",
-	"Pull"
+	"Pull",
+	"Legs"
 ];
+const PUSHUPS = "Push-ups";
 const key = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 function todaySplit(rows, today) {
 	const todays = rows.filter((r) => r.date === today && SPLITS.includes(r.split));
@@ -519,7 +554,7 @@ function walk({ plan, counted, worked, first, today }, onDay) {
 	const frozen = /* @__PURE__ */ new Set();
 	const rested = /* @__PURE__ */ new Set();
 	const yesterday = addDays(today, -1);
-	for (let day = first; day <= today; day = addDays(day, 1)) {
+	for (let day = plan && first < "2027-01-01" ? FRESH_START : first; day <= today; day = addDays(day, 1)) {
 		const back = lost && lost.day === addDays(day, -1) && worked(day) ? lost.streak : 0;
 		if (counted(day) || plan && streak > 0 && plannedRest(day)) {
 			streak = back ? back + 1 : streak + 1;
@@ -681,10 +716,11 @@ function widgetData(p) {
 	const last7 = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
 	const eaten = last7.map((d) => Math.round(totals(rowsOn(d)).kcal));
 	const eatenDays = eaten.filter(Boolean).length || 1;
-	const trained = p.workouts.has(today);
+	const gym = p.workoutRows.filter((r) => r.split !== PUSHUPS);
+	const trained = gym.some((r) => r.date === today);
 	const resting = p.plan && plannedRest(today) || p.rest.has(today);
 	const split = todaySplit(p.workoutRows, today);
-	const weekRows = p.workoutRows.filter((r) => r.date >= days[0].date && r.date <= today);
+	const weekRows = gym.filter((r) => r.date >= days[0].date && r.date <= today);
 	const muscles = (names) => {
 		return { main: [...workedToday(names).main] };
 	};
@@ -728,11 +764,11 @@ function widgetData(p) {
 		mealsThisWeek: days.reduce((n, d) => n + meals(rowsOn(d.date)).length, 0),
 		gym: trained ? "Done" : resting ? "Rest day" : split,
 		gymDone: trained,
-		exercises: trained ? new Set(p.workoutRows.filter((r) => r.date === today).map((r) => r.exercise)).size : GUIDE[split].length,
-		gymMuscles: muscles(trained ? p.workoutRows.filter((r) => r.date === today).map((r) => r.exercise) : GUIDE[split].map((g) => g.ex)),
+		exercises: trained ? new Set(gym.filter((r) => r.date === today).map((r) => r.exercise)).size : GUIDE[split].length,
+		gymMuscles: muscles(trained ? gym.filter((r) => r.date === today).map((r) => r.exercise) : GUIDE[split].map((g) => g.ex)),
 		weekMuscles: muscles(weekRows.map((r) => r.exercise)),
 		gymThisWeek: new Set(weekRows.map((r) => r.date)).size,
-		gymThisMonth: [...p.workouts].filter((d) => d.slice(0, 7) === today.slice(0, 7)).length,
+		gymThisMonth: new Set(gym.map((r) => r.date).filter((d) => d.slice(0, 7) === today.slice(0, 7))).size,
 		setsThisWeek: weekRows.reduce((n, r) => n + r.sets.length, 0),
 		week: days.map(({ letter, date }) => ({
 			letter,

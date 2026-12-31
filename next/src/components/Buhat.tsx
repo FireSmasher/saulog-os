@@ -23,8 +23,11 @@ import {
   setLabel,
   setsLabel,
   todaySplit,
+  PUSHUPS,
+  startsOn,
+  isPushUp,
+  pushUps,
   climb,
-  ORDER,
   readWorkout,
   similarTo,
   workedToday,
@@ -39,9 +42,7 @@ import { closeClock, createSessionQueue, finishClock, resumeClock, sessionFields
 import { gain as gainOf } from '../lib/rewards'
 import { rewardsOf, type ToastAction } from './Kain'
 import { BodyMap } from './BodyMap'
-import { planId, WorkoutPlans } from './WorkoutPlans'
-import { LIFTS, type LiftName } from '../lib/lifts'
-import { Segmented } from './Segmented'
+import { PushUps } from './PushUps'
 import { MoodPic, SaveLabel, tickTime, Wheel, type Saving } from './Moves'
 import { useAwake } from '../lib/awake'
 import { playRestOver, wakeSound } from '../lib/sound'
@@ -57,7 +58,7 @@ export type BuhatApi = {
 }
 
 type Props = { api: BuhatApi; footer?: ReactNode; weight: ReactNode; onToast: (text: string, action?: ToastAction) => void }
-type View = 'today' | 'plans' | 'history'
+type View = 'today' | 'history'
 type Rest = { endAt: number; total: number; best: { name: string; set: WSet } | null }
 function readJson<T>(k: string, fallback: T): T {
   try {
@@ -262,7 +263,10 @@ function SetRow({ n, set, state, timed, busy, onChange, onKg, onTick }: {
   const help = draft.weight < 0
   return (
     <li className={`set-row ${state}`} onBlur={() => state === 'done' && (draft.weight !== set.weight || draft.reps !== set.reps) && onChange(draft)}>
-      <b>Set {n}</b>
+      <b>
+        Set {n}
+        {state === 'done' && setTimeOf(set) && <small className="set-time">{setTimeOf(set)}</small>}
+      </b>
       <fieldset disabled={state === 'later'}>
         <label>
           <button className="num-field" aria-label={`Set ${n}, ${Math.abs(draft.weight)} ${help ? 'kilos of help' : 'kilos'}. Change`} onClick={() => onKg(draft)}>
@@ -398,7 +402,6 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
   const [tick, setTick] = useState(Date.now())
   const [openDay, setOpenDay] = useState<string | null>(null)
   const [historyCount, setHistoryCount] = useState(7)
-  const [openPlan, setOpenPlan] = useState<LiftName | null>(null)
   const [view, setView] = useState<View>('today')
   const [started, setStarted] = useState(false) // Start workout tapped, no set yet: the clock waits for the first set
   const [picking, setPicking] = useState(false)
@@ -556,7 +559,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
   const allDone = states.length > 0 && firstOpen === -1
   const setsToday = states.reduce((t, s) => t + s.done.length, 0)
   const nextSplit = rows ? rotationNext(rows, today, true) : 'Full Body'
-  const days = useMemo(() => (rows ? workoutDays(rows).filter((d) => d.date !== today) : []), [rows, today])
+  const days = useMemo(() => (rows ? workoutDays(rows).filter((d) => d.date !== today && d.date >= startsOn(api.uid)) : []), [rows, today, api.uid])
   const timed = !!cur && isTimed(cur.item.ex)
 
   // A change is already on the phone and on screen. Give the network a moment before the
@@ -581,6 +584,33 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
     writeJson(SWAPS_KEY, next)
   }
 
+  // A day with anything logged counts for the streak.
+  function countDay(day = today) {
+    if (!kain || kain.workoutDays.includes(day)) return
+    const k = { ...kain, workoutDays: [...kain.workoutDays, day] }
+    api.writeKain(k)
+    setKain(k)
+  }
+
+  const push = useMemo(() => pushUps(rows ?? [], today), [rows, today])
+  async function savePushUps(reps: number) {
+    const set: WSet = { weight: 0, reps, at: isoLocal() }
+    // The page can stand open over midnight: the day is the one of this tap.
+    const date = workoutDay(kept)
+    const { row } = pushUps(rows ?? [], date)
+    const sending = api.sets.log({ row, date, time: date === localDate() ? localTime() : '23:59', split: PUSHUPS, exercise: row?.exercise ?? 'Push-Ups', set })
+    navigator.vibrate?.(15)
+    countDay(date)
+    const up = await settle(sending)
+    onToast(`${count(reps, 'push-up')} saved at ${setTimeOf(set)}${up ? '' : ', waiting to send'}`)
+  }
+  async function removePushUps(at: number) {
+    const { row, index, set } = push.done[at]
+    const next = row.sets.map((s, from) => ({ ...s, from })).filter((_, i) => i !== index)
+    const up = await settle(api.sets.saveCard({ row, opened: row.sets, next, date: row.date, time: row.time, split: row.split, exercise: row.exercise }))
+    onToast(`${count(set.reps, 'push-up')} taken back${up ? '' : ', waiting to send'}`)
+  }
+
   async function saveWritten() {
     const { done, missed } = readWorkout(written ?? '')
     if (!done.length) return onToast('Write it like this: Bench press 3x10 60kg')
@@ -589,13 +619,9 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
     for (const { exercise, sets } of done) {
       const row = (api.sets.rows() ?? []).find((x) => x.date === today && x.exercise.toLowerCase() === exercise.toLowerCase()) ?? null
       const opened = row?.sets ?? []
-      sending = api.sets.saveCard({ row, opened, next: [...opened.map((x, from) => ({ ...x, from })), ...sets.map((x) => ({ ...x, at }))], date: today, time: timeNow(), split, exercise })
+      sending = api.sets.saveCard({ row, opened, next: [...opened.map((x, from) => ({ ...x, from })), ...sets.map((x) => ({ ...x, at }))], date: today, time: timeNow(), split: isPushUp(exercise) ? PUSHUPS : split, exercise })
     }
-    if (kain && !kain.workoutDays.includes(today)) {
-      const k = { ...kain, workoutDays: [...kain.workoutDays, today] }
-      api.writeKain(k)
-      setKain(k)
-    }
+    countDay()
     setWritten(missed.length ? missed.join('\n') : null)
     const up = await settle(sending)
     onToast(missed.length ? `Could not read: ${missed[0]}` : `${count(done.length, 'exercise')} saved${up ? '' : ', waiting to send'}`)
@@ -622,7 +648,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
 
   // Today's rows that are not in this session's plan (a swap, an extra), shown under the list.
   const extras = useMemo(
-    () => (rows ? rows.filter((x) => x.date === today && x.sets.length && !plan.some((it) => sameExercise(it, x.exercise))) : []),
+    () => (rows ? rows.filter((x) => x.date === today && x.sets.length && !isPushUp(x.exercise) && !plan.some((it) => sameExercise(it, x.exercise))) : []),
     [rows, today, plan],
   )
   const names = useMemo(() => {
@@ -634,7 +660,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
 
   async function saveManual(row: WorkoutRow | null, opened: WSet[], exercise: string, sets: CardSet[], date: string): Promise<void> {
     if (!rows) return
-    const daySplit = row?.split ?? rows.find((x) => x.date === date && SPLITS.includes(x.split as SplitName))?.split ?? split
+    const daySplit = row?.split ?? (isPushUp(exercise) ? PUSHUPS : null) ?? rows.find((x) => x.date === date && SPLITS.includes(x.split as SplitName))?.split ?? split
     const sending = api.sets.saveCard({ row, opened, next: sets, date, time: timeNow(), split: daySplit, exercise })
     const next = api.sets.rows() ?? rows
     const saved = next.find((x) => x.date === date && (x.id === row?.id || x.exercise === exercise))
@@ -646,7 +672,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
       setKain(k)
     }
     // Logged by hand today counts like a tracked set: clock runs, rest timer starts.
-    if (saved && date === today && !(clock && clock.end !== null)) {
+    if (saved && date === today && !isPushUp(exercise) && !(clock && clock.end !== null)) {
       startClock()
       const st = sets.length > opened.length && plan.find((it) => sameExercise(it, exercise))
       const total = st ? restSeconds(exerciseState(st, next, today, split).target, st) : 0
@@ -704,7 +730,7 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
     if (before === screen) return
     was.current = screen
     window.scrollTo(0, 0)
-    if (view === 'today' && before !== 'plans' && before !== 'history') title.current?.focus({ preventScroll: true })
+    if (view === 'today' && before !== 'history') title.current?.focus({ preventScroll: true })
   }, [screen, view])
 
   function show(v: View) {
@@ -716,16 +742,8 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
     setManual({ name, date })
     window.setTimeout(() => manualRef.current?.scrollIntoView({ block: 'center' }), 50)
   }
-  function seePlan() {
-    show('plans')
-    setOpenPlan(split)
-    window.setTimeout(() => {
-      const head = document.getElementById(planId(split))
-      head?.focus({ preventScroll: true })
-      head?.scrollIntoView({ block: 'start' })
-    }, 50)
-  }
   function leave() {
+    setPicking(false)
     setStarted(false)
     finishWorkout()
   }
@@ -813,7 +831,10 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
           </span>
           <span className="list-main">
             <b>{x.name}</b>
-            <small>{setsLabel(x.sets, x.name)}</small>
+            <small>
+              {setsLabel(x.sets, x.name)}
+              {x.sets.at(-1) && setTimeOf(x.sets.at(-1)!) ? `, at ${setTimeOf(x.sets.at(-1)!)}` : ''}
+            </small>
           </span>
           <ChevronRightIcon />
         </button>
@@ -839,11 +860,9 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
     </>
   )
 
-  // Today's three to pick from: the one that is next, then the others in his order.
-  const three = ORDER.includes(split) ? ORDER : [split, ...ORDER.slice(0, 2)]
   const cards = (
     <div className="pick-cards" role="group" aria-label="Pick a workout">
-      {three.map((x) => {
+      {SPLITS.map((x) => {
         const m = workedToday(GUIDE[x].map((it) => it.ex))
         return (
           <button
@@ -873,40 +892,22 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
           </button>
         )}
       </header>
-    ) : (
-      <>
+    ) : screen === 'history' ? (
+      <div>
+        <button className="icon-btn" data-back aria-label="Back to Gym" autoFocus onClick={() => show('today')}>
+          <ChevronRightIcon className="flip" />
+        </button>
         <header className="header">
-          <h1 className="header-title" ref={title} tabIndex={-1}>
-            {screen === 'before' ? split : screen === 'done' ? `${split} done` : 'Gym'}
-          </h1>
-          {screen === 'before' && rows && (
-            <button className="link-btn" aria-label="Change workout" aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
-              Change
-            </button>
-          )}
+          <h1 className="header-title">Past workouts</h1>
         </header>
-        <Segmented
-          label="Gym"
-          items={[
-            { id: 'today', label: 'Today' },
-            { id: 'plans', label: 'Plans', count: Object.keys(LIFTS).length },
-            { id: 'history', label: 'History', count: days.length },
-          ]}
-          value={view}
-          onChange={show}
-        />
-      </>
+      </div>
+    ) : (
+      <header className="header">
+        <h1 className="header-title" ref={title} tabIndex={-1}>
+          {screen === 'before' ? split : `${split} done`}
+        </h1>
+      </header>
     )
-
-  if (screen === 'plans') {
-    return (
-      <>
-        {header}
-        <WorkoutPlans open={openPlan} onOpen={setOpenPlan} />
-        {footer}
-      </>
-    )
-  }
 
   const loading = !rows && (
     <section className="card small muted">{error ? `Could not load your workouts: ${error}` : 'Loading your workouts'}</section>
@@ -916,12 +917,11 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
     return (
       <>
         {header}
-        {weight}
         {loading}
         {rows && (
           <section aria-label="Past workouts">
             <div className="list-head">
-              <h2 className="list-title">Past workouts</h2>
+              <span>{count(days.length, 'day')}</span>
               <button className="link-btn" onClick={() => openManual('', today)}>
                 <PlusIcon /> Log by hand
               </button>
@@ -1042,9 +1042,6 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
               </button>
               <button className="link-btn" onClick={() => setEdit({ ...shown, weight: -shown.weight || -20 })}>
                 {shown.weight < 0 ? 'Normal kg' : 'Assisted'}
-              </button>
-              <button className="link-btn" onClick={seePlan}>
-                How to
               </button>
             </div>
           </section>
@@ -1226,6 +1223,8 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
           </div>
         </section>
       )}
+      {rows && <PushUps key={today} sets={push.done.map((d) => d.set)} week={push.week} last={push.last} onSave={savePushUps} onRemove={removePushUps} />}
+      {weight}
       {kain && (
         <section aria-label="Walk, run or bike">
           <h2 className="list-title">Walk, run or bike</h2>
@@ -1241,6 +1240,15 @@ export function Buhat({ api, footer, weight, onToast }: Props) {
             }}
           />
         </section>
+      )}
+      {rows && (
+        <button className="list-row" onClick={() => show('history')}>
+          <span className="list-main">
+            <b>Past workouts</b>
+            <small>{count(days.length, 'day')}</small>
+          </span>
+          <ChevronRightIcon />
+        </button>
       )}
       {footer}
       {rows && !finished && (

@@ -123,3 +123,13 @@ test('steps give XP on a logged day but never keep a streak alone', () => {
   assert.equal(withSteps.xp - plain.xp, 16) // 8000 / 500 on the workout day; today has no log
   assert.equal(withSteps.todayCounts, false)
 })
+
+test('his streak, points and freezes start on 1 January 2027, a friend keeps the old ones', () => {
+  const days = run('2026-12-01', 33) // to 2 January
+  const his = rewards({ plan: true, days, today: '2027-01-02', proteinTarget: 160 })
+  const fresh = rewards({ days: run('2027-01-01', 2), today: '2027-01-02', proteinTarget: 160 })
+  assert.deepEqual([his.streak, his.best, his.freezes, his.xp], [2, 2, 0, fresh.xp])
+  assert.equal(rewards({ days, today: '2027-01-02', proteinTarget: 160 }).streak, 33)
+  const dates = new Set(days.map((d) => d.date))
+  assert.equal(streakOf({ plan: true, loggedDays: dates, workoutDays: new Set(), restDays: new Set(), today: '2027-01-02' }).streak, 2)
+})

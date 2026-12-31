@@ -35,7 +35,6 @@ export function askLine(id: string, meal: string): string {
 }
 
 const HEADLINES = {
-  logged: ['MEAL went down well.', 'MEAL. No survivors.', 'That MEAL never stood a chance.', 'MEAL, meet belly.', 'Gone. All of it.', 'The plate is still in shock.', 'MEAL logged. Chef cries.', 'A fine MEAL. Rest in peace.', 'You and MEAL had a moment.', 'Evidence of MEAL secured.'],
   empty: ['Your fork is lonely.', 'Nothing yet. Suspicious.', 'Did you eat, or just think about it?', 'An empty plate and big dreams.', 'The day is young. The bowl is empty.', 'Even the fridge is asking.'],
   over: ['The goal was a suggestion, right?', 'Legendary appetite today.', 'You passed the goal and waved.', 'Bold. Very bold.', 'Tomorrow is a new plate.'],
   nofood: ['I see a photo. I see no food.', 'Lovely picture. Can you eat it?', 'That is either art or a table.', 'I looked twice. No snack.'],

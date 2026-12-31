@@ -62,6 +62,7 @@ const PLAN_DAYS = [
 const PLAN_OWNER = 1361713682;
 const fingerprint = (id) => [...id].reduce((h, c) => h * 31 + c.charCodeAt(0) >>> 0, 7);
 const hasPlan = (uid) => fingerprint(uid) === PLAN_OWNER;
+const FRESH_START = "2027-01-01";
 const plannedRest = (date) => date > "2027-01-05" && date < PLAN_DAYS.at(-1) && !PLAN_DAYS.includes(date);
 Object.values({
 	"Full Body": [
@@ -237,6 +238,38 @@ Object.values({
 			sets: "2 x 10-12",
 			cue: ""
 		}
+	],
+	Legs: [
+		{
+			ex: "Leg Press",
+			sets: "3 x 8-10",
+			rest: 120,
+			cue: "Stop at any knee pain. No hack squat"
+		},
+		{
+			ex: "DB Romanian Deadlift",
+			sets: "2 x 10-12",
+			rest: 120,
+			cue: "Start 12 kg each hand. Flat back"
+		},
+		{
+			ex: "Leg Extension",
+			sets: "2 x 12-15",
+			rest: 0,
+			cue: "Lean the seat back"
+		},
+		{
+			ex: "Seated Leg Curl",
+			sets: "2 x 12-15",
+			rest: 90,
+			cue: "Slow on the way back"
+		},
+		{
+			ex: "Standing Calf Raise",
+			sets: "3 x 15-20",
+			rest: 60,
+			cue: "Pause at the bottom"
+		}
 	]
 }).flat().filter((it, i, all) => all.findIndex((x) => x.ex === it.ex) === i);
 const ORDER = [
@@ -249,7 +282,8 @@ const SPLITS = [
 	"Upper",
 	"Lower",
 	"Push",
-	"Pull"
+	"Pull",
+	"Legs"
 ];
 function todaySplit(rows, today) {
 	const todays = rows.filter((r) => r.date === today && SPLITS.includes(r.split));
@@ -335,7 +369,7 @@ function walk({ plan, counted, worked, first, today }, onDay) {
 	const frozen = /* @__PURE__ */ new Set();
 	const rested = /* @__PURE__ */ new Set();
 	const yesterday = addDays(today, -1);
-	for (let day = first; day <= today; day = addDays(day, 1)) {
+	for (let day = plan && first < "2027-01-01" ? FRESH_START : first; day <= today; day = addDays(day, 1)) {
 		const back = lost && lost.day === addDays(day, -1) && worked(day) ? lost.streak : 0;
 		if (counted(day) || plan && streak > 0 && plannedRest(day)) {
 			streak = back ? back + 1 : streak + 1;
@@ -1474,8 +1508,7 @@ async function crewEvents(db, uid, me, myProtein, now) {
 		const mateToday = zoned(now, validTz(s.timezone)).date;
 		const protein = Number(s.protein_target) || 0;
 		const p = await loadPerson(db, mate, addDays(mateToday, -400));
-		const todays = p.workouts.filter((r) => r.date === mateToday).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
-		const lastSet = todays.at(-1);
+		const lastSet = p.workouts.filter((r) => r.date === mateToday && r.split !== "Push-ups").sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)).at(-1);
 		if (lastSet && nowMs - Date.parse(lastSet.created_at) >= FINISHED_AFTER_MIN * MIN_MS) out.push({
 			friend_id: mate,
 			friend: name,
@@ -1487,7 +1520,7 @@ async function crewEvents(db, uid, me, myProtein, now) {
 		if (st.todayCounts && (MILESTONES.includes(st.streak) || st.streak % 100 === 0)) {
 			const firsts = [
 				...p.food.filter((r) => r.date === mateToday).map((r) => r.created_at),
-				...todays.map((r) => r.created_at),
+				...p.workouts.filter((r) => r.date === mateToday).map((r) => r.created_at),
 				...p.activity.filter((r) => r.date === mateToday).map((r) => r.created_at),
 				...p.rest.has(mateToday) ? [p.rest.get(mateToday) ?? ""] : []
 			].map((t) => Date.parse(t)).filter((t) => Number.isFinite(t)).sort((a, b) => a - b);
@@ -1538,7 +1571,7 @@ async function runUser(db, uid, subs, now, rng) {
 	const me = await loadPerson(db, uid, addDays(today, -400));
 	const since = addDays(today, -42);
 	const recentFood = me.food.filter((r) => r.date >= since);
-	const recentWork = me.workouts.filter((r) => r.date >= since);
+	const recentWork = me.workouts.filter((r) => r.date >= since && r.split !== "Push-ups");
 	const logs = toLogRows({
 		food: recentFood,
 		workouts: recentWork,

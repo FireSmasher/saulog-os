@@ -3,7 +3,7 @@ import { addDays, localTime, type FoodLog } from './day'
 import { summarise, type DaySummary } from './rewards'
 import { loadWorkouts } from './workouts'
 import { loadActivity, loadSteps, type ActivityLog } from './activity'
-import { bestCount } from './buhat'
+import { bestCount, startsOn } from './buhat'
 import { storedUser, userKey } from './user-store'
 import { COLUMNS, toLog } from './log-row'
 
@@ -142,7 +142,7 @@ export async function logAgain(template: FoodLog, today: string, id: string, tim
 async function loadWorkoutSummary(): Promise<{ days: string[]; bests: number }> {
   try {
     const rows = await loadWorkouts()
-    return { days: [...new Set(rows.filter((r) => r.sets.length).map((r) => r.date))], bests: bestCount(rows) }
+    return { days: [...new Set(rows.filter((r) => r.sets.length).map((r) => r.date))], bests: bestCount(rows, startsOn(storedUser(localStorage))) }
   } catch {
     return { days: [], bests: 0 }
   }

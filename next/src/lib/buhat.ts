@@ -1,5 +1,6 @@
 // Buhat (phase 5): pure logic. The guide, which session is next, the pre-filled next set,
 // true bests, and which muscles worked. Tested by `npm test`.
+import { addDays } from './day.ts'
 
 // `at`: when the set was logged, ISO with his UTC offset (Edwin, 1 Dec 2026: "workout times
 // should always be noted every tap i put in as a set"). Older sets have none; none is invented.
@@ -25,7 +26,7 @@ export function restGaps(sets: WSet[]): (number | null)[] {
 }
 export type WorkoutRow = { id: string; date: string; time: string; split: string; exercise: string; sets: WSet[] }
 
-export type SplitName = 'Full Body' | 'Upper' | 'Lower' | 'Push' | 'Pull'
+export type SplitName = 'Full Body' | 'Upper' | 'Lower' | 'Push' | 'Pull' | 'Legs'
 export type GuideItem = { ex: string; alt?: string[]; sets: string; cue: string; rest?: number } // rest in seconds; 0 = go straight to the next exercise and back
 
 // Assisted machines: weight is typed as minus kg (the help), e.g. -20 kg. Less help = stronger.
@@ -46,6 +47,10 @@ const PLAN_DAYS = [5, 8, 9, 10, 11, 15, 17, 19, 22, 23, 24, 26, 31].map((d) => `
 const PLAN_OWNER = 1361713682
 export const fingerprint = (id: string) => [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
 export const hasPlan = (uid: string) => fingerprint(uid) === PLAN_OWNER
+// A fresh start (Edwin, 1 Jan 2027): his streak, points, past workouts, food calendar and weight
+// chart begin here. Nothing is deleted, and his old sets still say what to lift.
+export const FRESH_START = '2027-01-01'
+export const startsOn = (uid: string) => (hasPlan(uid) ? FRESH_START : '')
 export const plannedRest = (date: string) => date > PLAN_START && date < PLAN_DAYS.at(-1)! && !PLAN_DAYS.includes(date)
 export const GUIDE: Record<SplitName, GuideItem[]> = {
   'Full Body': [
@@ -88,12 +93,20 @@ export const GUIDE: Record<SplitName, GuideItem[]> = {
     { ex: 'Face Pulls', alt: ['Face Pull'], sets: '2 x 15', cue: '' },
     { ex: 'Cable Curl', alt: ['Cable curls'], sets: '2 x 10-12', cue: '' },
   ],
+  // Legs (Edwin, 1 Jan 2027), from Nippard's LIFTS.json.
+  Legs: [
+    { ex: 'Leg Press', sets: '3 x 8-10', rest: 120, cue: 'Stop at any knee pain. No hack squat' },
+    { ex: 'DB Romanian Deadlift', sets: '2 x 10-12', rest: 120, cue: 'Start 12 kg each hand. Flat back' },
+    { ex: 'Leg Extension', sets: '2 x 12-15', rest: 0, cue: 'Lean the seat back' },
+    { ex: 'Seated Leg Curl', sets: '2 x 12-15', rest: 90, cue: 'Slow on the way back' },
+    { ex: 'Standing Calf Raise', sets: '3 x 15-20', rest: 60, cue: 'Pause at the bottom' },
+  ],
 }
 // Every template item once, for exercises he adds to a day by name.
 export const GUIDE_ALL: GuideItem[] = Object.values(GUIDE).flat().filter((it, i, all) => all.findIndex((x) => x.ex === it.ex) === i)
-// The rotation he runs in order. Push and Pull sit outside it.
+// The rotation he runs in order. Push, Pull and Legs sit outside it.
 export const ORDER: SplitName[] = ['Full Body', 'Upper', 'Lower']
-export const SPLITS: SplitName[] = ['Full Body', 'Upper', 'Lower', 'Push', 'Pull']
+export const SPLITS: SplitName[] = ['Full Body', 'Upper', 'Lower', 'Push', 'Pull', 'Legs']
 
 // Machine taken: what does the same job. The first ones need the least setting up.
 const SIMILAR: Record<string, string[]> = {
@@ -101,6 +114,7 @@ const SIMILAR: Record<string, string[]> = {
   'Barbell Bench Press': ['Machine Chest Press', 'Push-Up'],
   'Cable Curl': ['DB Curl', 'Machine Preacher Curl'],
   'Cable Fly': ['Pec Deck', 'DB Fly'],
+  'DB Romanian Deadlift': ['Lying Leg Curl', 'Seated Leg Curl'],
   'Face Pulls': ['Reverse Pec Deck', 'DB Rear Delt Fly'],
   'Leg Extension': ['Goblet Squat', 'DB Split Squat'],
   'Leg Press': ['Hack Squat', 'Goblet Squat'],
@@ -154,6 +168,21 @@ export function parseTarget(s: string): Target {
   const lo = m ? Number(m[2]) : 8
   const hi = m && m[3] ? Number(m[3]) : lo
   return { sets, lo, hi, perSide: /side/.test(s) }
+}
+
+// Push-ups he does any time of the day. Their own split, so ten of them are never taken for a
+// gym workout: the Full Body, Upper, Lower order goes on as if they were not there.
+export const PUSHUPS = 'Push-ups'
+export const isPushUp = (name: string) => /^push[- ]?ups?$/.test(key(name))
+export function pushUps(rows: WorkoutRow[], today: string): { row: WorkoutRow | null; done: { row: WorkoutRow; index: number; set: WSet }[]; week: number; last: number } {
+  const mine = rows.filter((r) => isPushUp(r.exercise)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
+  const todays = mine.filter((r) => r.date === today)
+  // Ones done inside a workout count too, but the card saves only to its own row.
+  const row = todays.filter((r) => r.split === PUSHUPS).at(-1) ?? null
+  const done = todays.flatMap((r) => r.sets.map((set, index) => ({ row: r, index, set }))).sort((a, b) => (Date.parse(a.set.at ?? '') || 0) - (Date.parse(b.set.at ?? '') || 0))
+  const from = addDays(today, -6)
+  const week = mine.filter((r) => r.date >= from && r.date <= today).reduce((t, r) => t + r.sets.reduce((n, s) => n + s.reps, 0), 0)
+  return { row, done, week, last: mine.at(-1)?.sets.at(-1)?.reps ?? 10 }
 }
 
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
@@ -287,7 +316,7 @@ export function isBest(rows: WorkoutRow[], item: GuideItem, set: WSet, excludeRo
 
 // Count of best sets in his whole history, for XP (+25 each). A set counts when it beats
 // every earlier set of the same exercise.
-export function bestCount(rows: WorkoutRow[]): number {
+export function bestCount(rows: WorkoutRow[], from = ''): number {
   const sorted = [...rows].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
   const top = new Map<string, number>()
   let n = 0
@@ -297,7 +326,7 @@ export function bestCount(rows: WorkoutRow[]): number {
       if (!(s.weight !== 0 && s.reps > 0)) continue
       const v = e1rm(s)
       const prev = top.get(k)
-      if (prev !== undefined && v > prev + 1e-9) n++
+      if (prev !== undefined && v > prev + 1e-9 && r.date >= from) n++
       if (prev === undefined || v > prev) top.set(k, v)
     }
   }

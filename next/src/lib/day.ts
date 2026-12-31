@@ -216,6 +216,17 @@ export function usualFoods(history: FoodLog[], slot: SlotId | null, today: strin
   return out.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, limit)
 }
 
+// The cards on Kain: while he is adding his usual foods, the rest of that same meal; else the
+// usual foods of the next one.
+export function usualCards(history: FoodLog[], next: SlotId | null, today: string, now: string): { slot: SlotId | null; foods: Usual[] } {
+  const slot = slotOf(now)
+  const had = new Set(history.filter((l) => l.date === today && slotOf(l.time) === slot).map((l) => l.name.trim().toLowerCase()))
+  const here = usualFoods(history, slot, today)
+  const left = here.filter((u) => !had.has(u.key))
+  if (left.length && left.length < here.length) return { slot, foods: left }
+  return { slot: next, foods: usualFoods(history, next, today).filter((u) => !had.has(u.key)) }
+}
+
 // The meal he usually has here: the foods he logged on at least half of the days he ate it.
 export function usualMeal(usual: Usual[], days: number): Usual[] {
   return usual.filter((u) => u.count * 2 >= days)

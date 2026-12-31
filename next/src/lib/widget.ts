@@ -1,7 +1,7 @@
 // What the widget script gets: plain numbers and words, worked out here so the script only draws.
 import { addDays, meals, totals, week, type FoodLog } from './day.ts'
 import { MOOD_LINES, MOODS, moodOf, pickLine } from './mood.ts'
-import { plannedRest, todaySplit, workedToday, GUIDE, type WorkoutRow } from './buhat.ts'
+import { plannedRest, todaySplit, workedToday, GUIDE, PUSHUPS, type WorkoutRow } from './buhat.ts'
 import { streakOf } from './rewards.ts'
 
 export const BOARD_DAYS = 168
@@ -34,10 +34,11 @@ export function widgetData(p: Input) {
   const last7 = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6))
   const eaten = last7.map((d) => Math.round(totals(rowsOn(d)).kcal))
   const eatenDays = eaten.filter(Boolean).length || 1
-  const trained = p.workouts.has(today)
+  const gym = p.workoutRows.filter((r) => r.split !== PUSHUPS) // push-ups alone are not a gym session
+  const trained = gym.some((r) => r.date === today)
   const resting = (p.plan && plannedRest(today)) || p.rest.has(today)
   const split = todaySplit(p.workoutRows, today)
-  const weekRows = p.workoutRows.filter((r) => r.date >= days[0].date && r.date <= today)
+  const weekRows = gym.filter((r) => r.date >= days[0].date && r.date <= today)
   const muscles = (names: string[]) => {
     const w = workedToday(names)
     return { main: [...w.main] }
@@ -72,11 +73,11 @@ export function widgetData(p: Input) {
     mealsThisWeek: days.reduce((n, d) => n + meals(rowsOn(d.date)).length, 0),
     gym: trained ? 'Done' : resting ? 'Rest day' : split,
     gymDone: trained,
-    exercises: trained ? new Set(p.workoutRows.filter((r) => r.date === today).map((r) => r.exercise)).size : GUIDE[split].length,
-    gymMuscles: muscles(trained ? p.workoutRows.filter((r) => r.date === today).map((r) => r.exercise) : GUIDE[split].map((g) => g.ex)),
+    exercises: trained ? new Set(gym.filter((r) => r.date === today).map((r) => r.exercise)).size : GUIDE[split].length,
+    gymMuscles: muscles(trained ? gym.filter((r) => r.date === today).map((r) => r.exercise) : GUIDE[split].map((g) => g.ex)),
     weekMuscles: muscles(weekRows.map((r) => r.exercise)),
     gymThisWeek: new Set(weekRows.map((r) => r.date)).size,
-    gymThisMonth: [...p.workouts].filter((d) => d.slice(0, 7) === today.slice(0, 7)).length,
+    gymThisMonth: new Set(gym.map((r) => r.date).filter((d) => d.slice(0, 7) === today.slice(0, 7))).size,
     setsThisWeek: weekRows.reduce((n, r) => n + r.sets.length, 0),
     week: days.map(({ letter, date }) => ({ letter, streak: counted(date), ice: s.frozen.has(date), food: p.food.has(date), gym: moved.has(date), today: date === today })),
     // One letter a day, oldest first: 1 counted, f saved by a freeze, 0 missed.

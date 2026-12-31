@@ -40,6 +40,9 @@ export function weekLine(rows: WeightRow[]): WeightRow[] {
 // The form starts at the moment he opens it, not when the app was opened.
 export const newWeighIn = (now = new Date()) => ({ date: localDate(now), time: localTime(now).slice(0, 5) })
 
+// Save stamps the moment he presses it, unless he picked a day or time himself.
+export const stampWeighIn = (picked: boolean, form: { date: string; time: string }, now = new Date()) => (picked ? form : newWeighIn(now))
+
 // Sends one weigh-in, or throws so it stays in the waiting list.
 export async function sendWeight(upsert: (row: Record<string, unknown>, onConflict: string) => Promise<unknown>, me: string, w: WeightRow): Promise<void> {
   const error = await upsert({ user_id: me, date: w.date, time: w.time, kg: w.kg, source: w.source ?? 'app' }, 'user_id,date,time')

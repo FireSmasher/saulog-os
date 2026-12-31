@@ -916,7 +916,7 @@ Edwin: "do it all for me". Deployed through the Supabase editor, JWT check on.
 
 ## UPDATE 31 Dec 2026: calorie goal wheel, save ticks, pull to close
 
-Pushed the pending 30 Dec work (159 app tests, 4 parser tests, build pass). Edwin still has to run `supabase/calorie-goal-2026-12-30.sql` in the Supabase SQL editor; until then Save on the wheel says "Not saved". Still open: a fresh reviewer for the last 8 fixes and rest day fix, a check on his iPhone, the Scriptable widget paste, leftovers photo, friends streak.
+Pushed the pending 30 Dec work (159 app tests, 4 parser tests, build pass). `supabase/calorie-goal-2026-12-30.sql` was run on 1 Jan 2027. Still open: a fresh reviewer for the last 8 fixes and rest day fix, a check on his iPhone, the Scriptable widget paste, leftovers photo, friends streak.
 
 Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there is unsaved input, close is ignored while saving, undo cancels the late protein message. 159 tests and build pass. Not tried on a real iPhone.
 
@@ -926,4 +926,15 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 - Photo links live 1 h. `photoLinks` in `lib/capture.ts` gives the same link for 50 minutes, then a new one.
 - After a deploy an open app asked for files that were gone and went blank. `main.tsx` loads Gym and Capture right after opening; if a file is still missing, `lib/fresh.ts` reloads once, never while a photo is unsent.
 - "Your year in food" / "Your week" row: the arrow had no size and squeezed the text. Calendar caption now fits dark and light.
-- Still open: `supabase/calorie-goal-2026-12-30.sql` (Save on the calorie wheel says "Not saved" until it is run).
+- `supabase/calorie-goal-2026-12-30.sql` was run in Supabase on 1 Jan 2027; both rules checked there. Save on the wheel in his signed-in app: not tried by Claude.
+
+## UPDATE 1 Jan 2027, later: push-ups, times, option B, six workouts
+
+- Edwin: "put in like the weight counter and the how many push ups i did and timestamps when i press save", "get rid of the plans and put the history somewhere else", "kain side by side is option b.", "i need full body, upper, lower, push, pull, legs options".
+- Food page is option B of `design/2026-12-26-layout-options/1-kain-side-by-side.png`. This replaces option A (26 Dec) and "Photo first" (29 Dec) for the top of that page. Only Kain was named, the gym page kept its look.
+- Gym page: the Today / Plans / History bar and the Plans page are gone. History is the "Past workouts" row at the bottom. Push-ups and Weight cards sit above it.
+- Push-ups: `workout_logs`, exercise "Push-Ups", split "Push-ups", one set per save with its time. No schema change. They never start the workout clock, move the rotation, or count as a gym session.
+- Weight and sets show the time Save was pressed.
+- Six workout cards. Only Full Body, Upper, Lower rotate. Legs is copied from Nippard's LIFTS.json, which says Push and Pull start in February and Legs in March.
+- `nudge` and `widget` have new `bundled.ts` files that are NOT deployed. Until they are pasted in Supabase, push-ups alone count as a gym day in the alerts and the widget.
+- Fresh start (Edwin, 1 Jan 2027: "start from this year of 2027 now", he picked "Pages, streak and points"): `FRESH_START` and `startsOn` in `next/src/lib/buhat.ts`. His streak, points, level, past workouts, food calendar and weight chart begin on 1 Jan 2027. His account only, friends keep theirs. Nothing is deleted; old sets still give his last weights. "Your year in food" (2026 look back) and the seven-day strip are not cut.

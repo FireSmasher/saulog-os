@@ -9,6 +9,7 @@ import {
   percent,
   slotOf,
   streak,
+  usualCards,
   usualFoods,
   usualMeal,
   usualNow,
@@ -136,4 +137,15 @@ test('two photos within 20 minutes are one meal, later ones are not', () => {
 
 test('five past midnight and ten to midnight are two meals', () => {
   assert.equal(meals([log('2026-12-30', '23:50', 'A'), log('2026-12-30', '00:05', 'B')]).length, 2)
+})
+
+test('the usual cards stay on a meal until its foods are in, then show the next meal', () => {
+  const log = (date: string, time: string, name: string): FoodLog => ({ id: date + time + name, date, time, name, grams: 200, kcal: 300, protein: 30, carb: 0, fat: 0, item_id: null, notes: null })
+  const past = ['2026-12-28', '2026-12-29'].flatMap((d) => [log(d, '13:00', 'Chicken'), log(d, '13:00', 'Rice'), log(d, '19:00', 'Salmon')])
+  const names = (rows: FoodLog[], next: 'lunch' | 'dinner') => usualCards(rows, next, '2027-01-01', '13:10').foods.map((u) => u.name)
+  assert.deepEqual(names(past, 'lunch'), ['Chicken', 'Rice'])
+  const one = [...past, log('2027-01-01', '13:05', 'Chicken')]
+  assert.deepEqual(names(one, 'dinner'), ['Rice'])
+  assert.deepEqual(names([...one, log('2027-01-01', '13:06', 'Rice')], 'dinner'), ['Salmon'])
+  assert.deepEqual(names([...past, log('2027-01-01', '13:05', 'Pizza')], 'dinner'), ['Salmon'])
 })

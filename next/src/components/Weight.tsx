@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { startsOn } from '../lib/buhat'
 import { localDate } from '../lib/day'
 import { fullDate } from '../lib/dates'
 import { ChevronRightIcon } from './Icons'
 import { Wheel } from './Moves'
 import { userKey } from '../lib/user-store'
-import { newWeighIn, parseWeight, weekLine, weightTrend, type WeightRow } from '../lib/weight'
+import { newWeighIn, parseWeight, stampWeighIn, weekLine, weightTrend, type WeightRow } from '../lib/weight'
 
 // Bodyweight card (Edwin, 1 Dec 2026). Every weigh-in goes to Supabase (weight_logs); one
 // that cannot be sent yet waits in a list on this phone and is sent on the next open.
@@ -41,6 +42,7 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
   const [kg, setKg] = useState('')
   const [date, setDate] = useState(today)
   const [time, setTime] = useState('')
+  const [picked, setPicked] = useState(false) // he chose the day or time himself
   const [all, setAll] = useState(false)
 
   const sync = useCallback(async () => {
@@ -70,13 +72,14 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
     setKg(String(t.last?.kg ?? 80))
     setDate(now.date)
     setTime(now.time)
+    setPicked(false)
     setOpen(true)
   }
 
   const value = parseWeight(kg)
   async function save() {
     if (value === null) return
-    const w: WeightRow = { date, time, kg: value, source: 'app' }
+    const w: WeightRow = { ...stampWeighIn(picked, { date, time }), kg: value, source: 'app' }
     write(PENDING, merge(read<WeightRow[]>(PENDING, []), [w]))
     setRows((r) => merge(r, [w]))
     setKg('')
@@ -84,7 +87,7 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
     try {
       await api.save(w)
       write(PENDING, read<WeightRow[]>(PENDING, []).filter((x) => key(x) !== key(w)))
-      onToast(`Weight saved · ${value} kg`)
+      onToast(`${value} kg saved${w.time ? ` at ${w.time}` : ''}`)
       void sync()
     } catch {
       onToast(`Weight kept on this phone · ${value} kg. It goes up when you are online.`)
@@ -92,7 +95,8 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
   }
 
   const t = useMemo(() => weightTrend(rows, today), [rows, today])
-  const recent = [...rows].reverse()
+  const shown = rows.filter((r) => r.date >= startsOn(api.uid))
+  const recent = [...shown].reverse()
   // Ten kilos both ways from the last weigh-in, in steps of 100 grams.
   const wheel = useMemo(() => Array.from({ length: 201 }, (_, i) => Math.round(((t.last?.kg ?? 80) - 10) * 10 + i) / 10), [t.last?.kg])
 
@@ -104,7 +108,7 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
           <p className="weight-now">
             {t.last.kg} <small>kg</small>
           </p>
-          <p className="small muted weight-note">{fullDate(t.last.date)}</p>
+          <p className="small muted weight-note">{fullDate(t.last.date)}{t.last.time ? `, ${t.last.time.slice(0, 5)}` : ''}</p>
           {t.avg !== null && (
             <p className="small muted weight-note">
               7-day average {t.avg} kg
@@ -115,7 +119,7 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
       ) : (
         <h2 className="card-title">No weigh-ins yet</h2>
       )}
-      <WeightChart rows={weekLine(rows).slice(-30)} />
+      <WeightChart rows={weekLine(shown).slice(-30)} />
       {open ? (
         <div className="weight-form">
           <Wheel label="Weight" values={wheel} value={value ?? t.last?.kg ?? 80} show={(n) => `${n.toFixed(1)} kg`} onChange={(n) => setKg(String(n))} />
@@ -125,11 +129,18 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
           </label>
           <label className="field">
             Day
-            <input type="date" value={date} max={today} onChange={(e) => e.target.value && setDate(e.target.value)} />
+            <input type="date" value={date} max={today} onChange={(e) => {
+                if (!e.target.value) return
+                setDate(e.target.value)
+                setPicked(true)
+              }} />
           </label>
           <label className="field">
             Time (optional)
-            <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+            <input type="time" value={time} onChange={(e) => {
+                setTime(e.target.value)
+                setPicked(true)
+              }} />
           </label>
           <div className="card-foot">
             <button className="link-btn" onClick={() => setOpen(false)}>

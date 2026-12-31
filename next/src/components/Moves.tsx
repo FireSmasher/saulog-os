@@ -58,7 +58,7 @@ export function HoldButton({ onDone, children }: { onDone: () => void; children:
 }
 
 // Hold a meal and its small menu opens. The tap that follows the hold does nothing.
-export function Hold({ as: Tag, onHold, ...rest }: { as: 'li' | 'section'; onHold: () => void } & HTMLAttributes<HTMLElement>) {
+export function Hold({ as: Tag, onHold, ...rest }: { as: 'li'; onHold: () => void } & HTMLAttributes<HTMLElement>) {
   const t = useRef<number | undefined>(undefined)
   const held = useRef(false)
   const at = useRef([0, 0])

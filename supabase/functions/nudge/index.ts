@@ -33,7 +33,7 @@ import { dailyAlert, friendNewsOk, type Day } from '../../../next/src/lib/alerts
 import { POOL } from '../../../next/src/lib/nudge-messages.ts'
 import { MILESTONES, dayXp, moveXp, rewards, summarise } from '../../../next/src/lib/rewards.ts'
 import { addDays } from '../../../next/src/lib/day.ts'
-import { hasPlan, type WorkoutRow } from '../../../next/src/lib/buhat.ts'
+import { hasPlan, PUSHUPS, type WorkoutRow } from '../../../next/src/lib/buhat.ts'
 
 // Same subject the old push-daily used (the app's own public address).
 const SUBJECT = 'https://firesmasher.github.io/saulog-os/next/'
@@ -210,7 +210,7 @@ async function crewEvents(db: Db, uid: string, me: Person, myProtein: number, no
       const p = await loadPerson(db, mate, addDays(mateToday, -STREAK_LOOKBACK_DAYS))
 
       // Finished a workout today: no new set for 30 minutes.
-      const todays = p.workouts.filter((r) => r.date === mateToday).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+      const todays = p.workouts.filter((r) => r.date === mateToday && r.split !== PUSHUPS).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
       const lastSet = todays.at(-1)
       if (lastSet && nowMs - Date.parse(lastSet.created_at) >= FINISHED_AFTER_MIN * MIN_MS) {
         out.push({ friend_id: mate, friend: name, kind: 'workout_done', at: lastSet.created_at, session: lastSet.split })
@@ -221,7 +221,7 @@ async function crewEvents(db: Db, uid: string, me: Person, myProtein: number, no
       if (st.todayCounts && (MILESTONES.includes(st.streak) || st.streak % 100 === 0)) {
         const firsts = [
           ...p.food.filter((r) => r.date === mateToday).map((r) => r.created_at),
-          ...todays.map((r) => r.created_at),
+          ...p.workouts.filter((r) => r.date === mateToday).map((r) => r.created_at),
           ...p.activity.filter((r) => r.date === mateToday).map((r) => r.created_at),
           ...(p.rest.has(mateToday) ? [p.rest.get(mateToday) ?? ''] : []),
         ]
@@ -269,7 +269,7 @@ async function runUser(db: Db, uid: string, subs: Sub[], now: Date, rng: () => n
   const me = await loadPerson(db, uid, addDays(today, -STREAK_LOOKBACK_DAYS))
   const since = addDays(today, -HABIT_WINDOW_DAYS)
   const recentFood = me.food.filter((r) => r.date >= since)
-  const recentWork = me.workouts.filter((r) => r.date >= since)
+  const recentWork = me.workouts.filter((r) => r.date >= since && r.split !== PUSHUPS) // push-ups alone are not a gym session
   const recentAct = me.activity.filter((r) => r.date >= since)
   const logs: LogRow[] = toLogRows({ food: recentFood, workouts: recentWork, activity: recentAct })
   const workouts: WorkoutRow[] = recentWork.map((r) => ({ id: '', date: r.date, time: r.time, split: r.split, exercise: '', sets: [] }))

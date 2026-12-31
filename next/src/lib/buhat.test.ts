@@ -56,6 +56,7 @@ test('true bests only', () => {
   assert.equal(isBest(hist, lp, { weight: 80, reps: 11 }), true)
   assert.equal(isBest([], lp, { weight: 80, reps: 10 }), false) // first time is not a best
   assert.equal(bestCount([...hist, row('2026-11-02', 'Full Body', 'Leg Press', [[80, 11], [80, 10], [85, 10]])]), 2)
+  assert.equal(bestCount([...hist, row('2026-11-02', 'Full Body', 'Leg Press', [[80, 11], [80, 10], [85, 10]])], '2027-01-01'), 0) // points start later
 })
 
 test('muscles worked and labels', () => {

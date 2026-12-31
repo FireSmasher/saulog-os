@@ -16,7 +16,7 @@
 //   100, +2000 at 365.
 // - Level L costs 125 x L XP to finish (L1 125, L2 250, L3 375, L4 500, ...).
 // - Never red, never loss copy: a broken streak just starts again.
-import { plannedRest } from './buhat.ts'
+import { FRESH_START, plannedRest } from './buhat.ts'
 import { addDays, slotOf, type FoodLog, type SlotId } from './day.ts'
 
 export type DaySummary = { date: string; slots: Partial<Record<SlotId, number>>; protein: number }
@@ -91,7 +91,7 @@ export type Rewards = {
 }
 
 type Input = {
-  plan?: boolean // hasPlan(account): the rest days of the gym plan count
+  plan?: boolean // hasPlan(account): the rest days of the gym plan count, and all of it starts on FRESH_START
   extraXp?: number // +25 per best set in Buhat
   days: DaySummary[]
   workoutDays?: Set<string>
@@ -116,7 +116,7 @@ function walk({ plan, counted, worked, first, today }: StreakInput, onDay?: (dat
   const frozen = new Set<string>()
   const rested = new Set<string>()
   const yesterday = addDays(today, -1)
-  for (let day = first; day <= today; day = addDays(day, 1)) {
+  for (let day = plan && first < FRESH_START ? FRESH_START : first; day <= today; day = addDays(day, 1)) {
     const back: number = lost && lost.day === addDays(day, -1) && worked(day) ? lost.streak : 0
     if (counted(day) || (plan && streak > 0 && plannedRest(day))) {
       streak = back ? back + 1 : streak + 1
