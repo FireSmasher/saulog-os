@@ -924,6 +924,6 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 
 - Edwin: "its buggy and some pictures are not showing up". The live CSP (`next/vite.config.ts`) had `img-src` without Supabase, so every meal photo was blocked. The dev server has no CSP, so demo checks never showed it. `csp.test.ts` guards it now; check photos on the built app (`npm run preview`), not on dev.
 - Photo links live 1 h. `photoLinks` in `lib/capture.ts` gives the same link for 50 minutes, then a new one.
-- After a deploy an open app asked for files that were gone and went blank. `main.tsx` now reloads once (`vite:preloadError`).
+- After a deploy an open app asked for files that were gone and went blank. `main.tsx` loads Gym and Capture right after opening; if a file is still missing, `lib/fresh.ts` reloads once, never while a photo is unsent.
 - "Your year in food" / "Your week" row: the arrow had no size and squeezed the text. Calendar caption now fits dark and light.
 - Still open: `supabase/calorie-goal-2026-12-30.sql` (Save on the calorie wheel says "Not saved" until it is run).

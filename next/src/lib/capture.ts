@@ -153,7 +153,7 @@ export async function snapMeal(file: File, date: string, time: string): Promise<
 }
 
 // A photo link works for an hour. The same link is given again for 50 minutes, so photos do not
-// reload on every refresh, and then a new one, so none is ever shown with a dead link.
+// reload on every refresh, and then a new one, so a dead link is rare.
 const LINK_MS = 50 * 60_000
 const links = new Map<string, { url: string; until: number }>()
 async function photoLinks(paths: string[]): Promise<(string | undefined)[]> {

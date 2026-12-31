@@ -25,13 +25,14 @@ import { BigDay, DayMoment, flameClass, StreakPage } from './Streak'
 import { Hold, HoldButton, Count, MoodPic, SaveLabel, tickTime, Wheel, type Saving } from './Moves'
 import { itemFromRow, newKey, remembered, toRow, type DraftRow, type MealRow, type PlateItem } from '../lib/plate'
 import type { confirmSnap, dropSnap, KeptPhoto, logsBetween, mealPhotos, openSnaps, saveMeal, Snap, snapMeal } from '../lib/capture'
+import { orReload } from '../lib/fresh'
 import { saveOnce } from '../lib/save-once'
 import { hasPlan } from '../lib/buhat'
 import { storedUser, userKey } from '../lib/user-store'
 import type { CaptureMode } from './Capture'
 // The capture screen (photo, voice, scanner, search) loads on first use; the service worker
 // precaches it, so it opens offline too.
-const Capture = lazy(() => import('./Capture').then((m) => ({ default: m.Capture })))
+const Capture = lazy(() => orReload(() => import('./Capture'), hasUnsent).then((m) => ({ default: m.Capture })))
 import { CheckMeals, dayName, macros, MealPhoto, MealView, shortName } from './Meal'
 import { DaySheet, MealList, Month } from './Month'
 import { CalendarIcon, CameraIcon, CheckIcon, ChevronRightIcon, FlameIcon, TypeIcon } from './Icons'
@@ -104,6 +105,7 @@ type Sheet =
 // Photos on their way. Outside the page, so a look at the gym does not lose one.
 type Unsent = { file: File; photo: string; date: string; time: string; failed?: boolean }
 let unsent: Unsent[] = []
+export const hasUnsent = () => unsent.length > 0
 
 type Open = { rows: MealRow[]; logs?: FoodLog[]; snap?: Snap; pic?: Pick<KeptPhoto, 'photo'> & Partial<KeptPhoto>; date: string; time: string; pick?: string }
 

@@ -3,11 +3,12 @@ import type { Session } from '@supabase/supabase-js'
 import { rememberedEmail, saveGoal, supabase } from './lib/supabase'
 import { clearCache, deleteLog, deleteLogs, loadKain, logAgain, markRestDay, readCache, writeCache } from './lib/food'
 import { confirmSnap, dropSnap, logsBetween, mealPhotos, openSnaps, saveMeal, snapMeal } from './lib/capture'
+import { orReload } from './lib/fresh'
 import { TabBar, type Tab } from './components/TabBar'
-import { Kain, type KainApi, type ToastAction } from './components/Kain'
+import { hasUnsent, Kain, type KainApi, type ToastAction } from './components/Kain'
 import type { BuhatApi } from './components/Buhat'
 // Buhat (and its body map) loads when the tab is first opened.
-const Buhat = lazy(() => import('./components/Buhat').then((m) => ({ default: m.Buhat })))
+const Buhat = lazy(() => orReload(() => import('./components/Buhat'), hasUnsent).then((m) => ({ default: m.Buhat })))
 import { CheckIcon } from './components/Icons'
 import { Settings } from './components/Settings'
 import { workoutRunning } from './lib/workout-running'
