@@ -54,12 +54,18 @@ export async function loadSteps(today: string): Promise<Record<string, number>> 
 
 export type NewActivity = { date: string; time: string; kind: ActivityKind; minutes: number; distance_km?: number | null }
 
-export async function addActivity(a: NewActivity): Promise<ActivityLog> {
+// The id comes from the phone (saveOnce): after a lost reply the row is there already, and is read back.
+export async function addActivity(a: NewActivity, id: string): Promise<ActivityLog> {
   const { data, error } = await supabase
     .from('activity_logs')
-    .insert({ date: a.date, time: a.time, kind: a.kind, minutes: a.minutes, distance_km: a.distance_km ?? null, source: 'manual' })
+    .insert({ id, date: a.date, time: a.time, kind: a.kind, minutes: a.minutes, distance_km: a.distance_km ?? null, source: 'manual' })
     .select(COLUMNS)
     .single()
+  if (error?.code === '23505') {
+    const there = await supabase.from('activity_logs').select(COLUMNS).eq('id', id).single()
+    if (there.error) throw there.error
+    return toRow(there.data)
+  }
   if (error) throw error
   return toRow(data)
 }

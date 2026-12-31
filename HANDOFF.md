@@ -948,3 +948,14 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 - "Log it" ignores a second tap for 0.6 s. The month page gets new photo links on refresh. Weight goes up when the phone is online again.
 - Widget: his board is empty before 2027. The script sends the phone's time zone as `z`; an old script without it works as before.
 - Live from commit 0a9245f: the app, `nudge` and `widget`, both read back as identical. The timed alerts run of 00:45 on 1 Jan answered 200.
+
+## UPDATE 1 Jan 2027, second bug hunt: saving and no internet
+
+- Edwin: "keep double checking the app for more bugs".
+- Opened without internet and the sign-in's hour is over: his saved day stays and sets wait on the phone. Before, the sign-in page came up. A real rejection still signs out.
+- `next/src/lib/guard-fetch.ts`: every Supabase call goes through it. Without his own token it fails (before, a delete looked like a success with 0 rows). `/auth/` and `/rest/` calls stop after 20 s, asked once. Photo upload and `food-parse` have no limit.
+- `notSetUp`: only a missing table counts as empty. A network drop or a busy database stops the load, so the last good day and the streak stay.
+- Food page: photos on their way, deleted rows and the save counter live outside the page (`lib/shared.ts`), so a visit to the gym page loses nothing. An unsent photo belongs to the account that took it.
+- After a lost reply, "Copy to today" and Move write the same rows on the next tap (`lib/save-once.ts`).
+- Food is not queued without internet: it says "Not saved". An unsent photo is lost if the app is closed.
+- To test without internet: build, replace the Supabase address in `dist` with `http://127.0.0.1:9`, serve it, and check that no `supabase.co` address is left. Not tried on a real iPhone or in his signed-in app.

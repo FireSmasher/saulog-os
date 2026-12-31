@@ -21,8 +21,11 @@ export function PushUps({ sets, week, last, onSave, onRemove }: Props) {
   const step = (by: number) => setText(String(Math.max(1, Math.min(500, (ok ? n : last) + by))))
   async function run(work: Promise<void>) {
     setBusy(true)
-    await work
-    setBusy(false)
+    try {
+      await work
+    } finally {
+      setBusy(false)
+    }
   }
   return (
     <section className="card move" aria-label="Push-ups">

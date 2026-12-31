@@ -198,6 +198,7 @@
 
 .set-row > b {
   font: 600 15px/1 var(--font);
+  white-space: nowrap;
 }
 
 .set-row fieldset {
@@ -219,6 +220,14 @@
   border: 1px solid var(--out-line);
   border-radius: 12px;
   color: var(--ink2);
+}
+
+/* The smallest phones: the check button stays inside the page. */
+@media (max-width: 350px) {
+  .set-row label {
+    min-width: 80px;
+    padding: 0 6px;
+  }
 }
 
 .set-row label:focus-within {

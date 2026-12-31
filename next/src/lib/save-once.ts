@@ -14,3 +14,7 @@ export async function saveOnce<T>(what: string, seen: (id: string) => boolean, s
     throw e
   }
 }
+
+// The same for a whole meal: one save, and every row keeps its own id for the next try.
+export const saveAllOnce = <T>(whats: string[], seen: (id: string) => boolean, save: (ids: string[]) => Promise<T>, ids: string[] = []): Promise<T> =>
+  ids.length === whats.length ? save(ids) : saveOnce(whats[ids.length], seen, (id) => saveAllOnce(whats, seen, save, [...ids, id]))

@@ -13,6 +13,17 @@ export function storedUser(store: Pick<Store, 'getItem'>): string {
   }
 }
 
+// The sign-in as the phone keeps it. Its hour can be over and with no internet it cannot renew, but
+// he is still signed in: his saved day and his sets stay open.
+export function storedSession<T extends { user: { id: string } }>(store: Pick<Store, 'getItem'>): T | null {
+  try {
+    const s = JSON.parse(store.getItem('saulog-next-auth') || 'null') as T | null
+    return s?.user?.id ? s : null
+  } catch {
+    return null
+  }
+}
+
 const OLD = ['weights', 'weight-pending', 'rest', 'clock', 'sessions', 'session-dirty', 'session-backfill-v1', 'added', 'rest-days', 'milestones']
 
 const union = (a: unknown[], b: unknown[]) => [...new Map([...a, ...b].map((x) => [JSON.stringify(x), x])).values()]

@@ -18,6 +18,7 @@ export async function loadWorkouts(): Promise<WorkoutRow[]> {
       .eq('user_id', me)
       .order('date', { ascending: true })
       .order('time', { ascending: true })
+      .order('id', { ascending: true })
       .range(from, from + PAGE - 1)
     if (error) throw error
     for (const r of data ?? []) {

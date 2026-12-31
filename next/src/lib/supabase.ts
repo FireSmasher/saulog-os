@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { guardFetch } from './guard-fetch'
 
 // Same project and key as the old app (config.js). The publishable key is meant to be
 // public; Row Level Security in supabase/schema.sql is what keeps each user's rows private.
@@ -16,6 +17,7 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     detectSessionInUrl: false,
     storageKey: 'saulog-next-auth',
   },
+  global: { fetch: guardFetch(SUPABASE_PUBLISHABLE_KEY) },
 })
 
 // The old app (same site) remembers the email it signed in with. Reading it only

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import '../styles/move.css'
 import { addDays, localTime } from '../lib/day'
 import { ACTIVITY_KINDS, addActivity, deleteActivity, type ActivityKind, type ActivityLog } from '../lib/activity'
+import { saveOnce } from '../lib/save-once'
 import { BikeIcon, CloseIcon, RunIcon, WalkIcon } from './Icons'
 
 const LABEL: Record<ActivityKind, string> = { walk: 'Walk', run: 'Run', bike: 'Bike', row: 'Row', stairs: 'Stairs', other: 'Other' }
@@ -59,8 +60,12 @@ export function Move({ activity, steps, today, onChange, onToast }: Props) {
     const distance = Number(km) > 0 ? Number(km) : null
     try {
       const api = await getApi()
-      const saved = await api.add({ date: day, time: localTime(), kind, minutes: mins, distance_km: distance })
-      const rows = [...activity, saved]
+      const saved = await saveOnce(
+        `move|${day}|${kind}|${mins}|${distance}`,
+        (id) => activity.some((r) => r.id === id),
+        (id) => api.add({ date: day, time: localTime(), kind, minutes: mins, distance_km: distance }, id),
+      )
+      const rows = [...activity.filter((r) => r.id !== saved.id), saved]
       onChange(rows)
       setKm('')
       onToast(`${LABEL[kind]} ${mins} min logged`, {

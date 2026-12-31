@@ -3,9 +3,10 @@ import { addDays, localTime, type FoodLog } from './day'
 import { summarise, type DaySummary } from './rewards'
 import { loadWorkouts } from './workouts'
 import { loadActivity, loadSteps, type ActivityLog } from './activity'
-import { bestCount, startsOn } from './buhat'
+import { bestCount, startsOn, type WorkoutRow } from './buhat'
 import { storedUser, userKey } from './user-store'
 import { COLUMNS, toLog } from './log-row'
+import { notSetUp } from './guard-fetch'
 
 export { COLUMNS, toLog }
 
@@ -25,6 +26,7 @@ async function loadHistory(today: string): Promise<FoodLog[]> {
       .lte('date', today)
       .order('date', { ascending: true })
       .order('time', { ascending: true })
+      .order('id', { ascending: true })
       .range(from, from + PAGE - 1)
     if (error) throw error
     out.push(...(data ?? []).map(toLog))
@@ -65,9 +67,9 @@ const localRest = (): string[] => {
 }
 
 async function loadRestDays(): Promise<string[]> {
-  const me = await myId().catch(() => '')
-  if (!me) return localRest()
+  const me = await myId()
   const { data, error } = await supabase.from('day_marks').select('date').eq('kind', 'rest').eq('user_id', me)
+  if (error && !notSetUp(error)) throw error
   if (error) return localRest()
   const server = new Set((data ?? []).map((r) => String(r.date)))
   // Marks saved with no signal are sent now. The .then() is what starts the request (a query
@@ -100,6 +102,13 @@ export type KainData = {
   savedAt: number
 }
 
+// Only a table that is not there may count as empty. No internet stops the load, so the last good
+// day stays on screen, not one with a broken streak.
+const ifThere = <T>(empty: T) => (e: unknown): T => {
+  if (notSetUp(e)) return empty
+  throw e
+}
+
 export async function loadKain(today: string): Promise<KainData> {
   const [history, days, restDays, targets, workouts, activity, steps] = await Promise.all([
     loadHistory(today),
@@ -107,8 +116,8 @@ export async function loadKain(today: string): Promise<KainData> {
     loadRestDays(),
     loadTargets(),
     loadWorkoutSummary(),
-    loadActivity(today).catch(() => [] as ActivityLog[]), // table not pasted yet: Move stays empty
-    loadSteps(today).catch(() => ({}) as Record<string, number>),
+    loadActivity(today).catch(ifThere<ActivityLog[]>([])), // table not pasted yet: Move stays empty
+    loadSteps(today).catch(ifThere<Record<string, number>>({})),
   ])
   return { today, history, days, restDays, workoutDays: workouts.days, workoutBests: workouts.bests, activity, steps, targets, savedAt: Date.now() }
 }
@@ -140,12 +149,8 @@ export async function logAgain(template: FoodLog, today: string, id: string, tim
 
 // Workout days and best sets, from every strength row (old app and Buhat).
 async function loadWorkoutSummary(): Promise<{ days: string[]; bests: number }> {
-  try {
-    const rows = await loadWorkouts()
-    return { days: [...new Set(rows.filter((r) => r.sets.length).map((r) => r.date))], bests: bestCount(rows, startsOn(storedUser(localStorage))) }
-  } catch {
-    return { days: [], bests: 0 }
-  }
+  const rows = await loadWorkouts().catch(ifThere<WorkoutRow[]>([]))
+  return { days: [...new Set(rows.filter((r) => r.sets.length).map((r) => r.date))], bests: bestCount(rows, startsOn(storedUser(localStorage))) }
 }
 
 export async function deleteLogs(ids: string[]): Promise<void> {

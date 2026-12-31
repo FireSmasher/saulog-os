@@ -16,12 +16,14 @@ import { Weight, type WeightApi } from './components/Weight'
 import { loadWeights, saveWeight } from './lib/weight-sync'
 import { saveSession, setDb } from './lib/workouts'
 import { createSetQueue } from './lib/set-queue'
-import { adoptOldKeys } from './lib/user-store'
+import { adoptOldKeys, storedSession } from './lib/user-store'
 import { keepTimeZone } from './lib/push'
 
 // Dev only: http://localhost:5173/saulog-os/next/?demo shows made-up data, no sign-in.
 // import.meta.env.DEV is false in the build, so this branch and lib/demo.ts are dropped.
 const DEMO = import.meta.env.DEV && new URLSearchParams(location.search).has('demo')
+
+const kept = () => storedSession<Session>(localStorage)
 
 function Header({ title }: { title: string }) {
   return (
@@ -145,7 +147,7 @@ const GO = new URLSearchParams(location.search).get('go') // from a widget: food
 export default function App() {
   // Opens straight on Buhat while a workout is running (Edwin, 1 Dec 2026), Kain otherwise.
   const [tab, setTab] = useState<Tab>(() => (GO === 'gym' || (!GO && workoutRunning()) ? 'buhat' : 'kain'))
-  const [session, setSession] = useState<Session | null | undefined>(undefined)
+  const [session, setSession] = useState<Session | null | undefined>(() => kept() ?? undefined)
   const [demoApi, setDemoApi] = useState<KainApi | null>(null)
   const [demoBuhat, setDemoBuhat] = useState<BuhatApi | null>(null)
   const [toast, setToast] = useState<Toast | null>(null)
@@ -166,8 +168,10 @@ export default function App() {
       })
       return
     }
-    supabase.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next))
+    // Null also means "no internet, so not renewed": as long as the phone keeps the sign-in, he is in.
+    const seen = (next: Session | null) => setSession(next ?? kept())
+    supabase.auth.getSession().then(({ data }) => seen(data.session), () => seen(null))
+    const { data } = supabase.auth.onAuthStateChange((_event, next) => seen(next))
     return () => data.subscription.unsubscribe()
   }, [])
 
@@ -221,8 +225,9 @@ export default function App() {
   }
 
   async function signOut() {
+    const { error } = await supabase.auth.signOut()
+    if (error && kept()) return showToast('Not signed out. Check your internet.')
     if (session) clearCache(session.user.id)
-    await supabase.auth.signOut()
   }
 
   const api = DEMO ? demoApi : liveApi
