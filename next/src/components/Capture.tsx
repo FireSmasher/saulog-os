@@ -171,6 +171,7 @@ export function Capture({ mode, snap, backdrop, onSnap, history, usual, onUsual,
   const update = (key: string, patch: Partial<PlateItem>) =>
     setItems((list) => list.map((i) => (i.key === key ? { ...i, ...patch } : i)))
   function remove({ key, said }: PlateItem) {
+    setStatus((s) => (s.includes('Still on your plate') ? '' : s))
     if (said) gone.current.push(said)
     setItems((list) => list.filter((i) => i.key !== key))
   }
