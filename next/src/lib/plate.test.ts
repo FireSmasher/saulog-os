@@ -148,6 +148,13 @@ test('a food the photo put on the plate is not there twice once he types it too'
   assert.deepEqual(names(both), ['Durian 180', 'taro cake 90'])
   assert.deepEqual(names(addRead(both, [read('Taro cake', 180)]).items), ['Durian 180', 'taro cake 90'])
   assert.deepEqual(names(retype([swap], [], typed('90 g durian')).items), ['Durian 90'])
+  // The reading may use the new name too.
+  assert.deepEqual(names(addRead([swap], [read('Durian', 90)]).items), ['Durian 180'])
+  // A guess that waits for his answer: he opens it and types. Taking the words away again keeps the food.
+  const [row] = rowsFromSnap('11111111-2222-4333-8444-555555555555', '2027-01-02', '13:00', [], [{ name: 'Taro cake', grams: 180, grams_said: false, kcal_100g: 130, protein_100g: 3, carb_100g: 28, fat_100g: 0.3, seen_in_photo: true }])
+  const opened = retype([itemFromRow(row)], [], typed('200 g taro cake, 50 g durian')).items
+  assert.deepEqual(names(opened), ['Taro cake 200', 'durian 50'])
+  assert.deepEqual(names(retype(opened, [], typed('50 g durian')).items), ['Taro cake 200', 'durian 50'])
   // Grams he typed win over the reading.
   assert.deepEqual(names(addRead(typed('200 g taro cake'), [read('Taro cake', 150)]).items), ['Taro cake 200'])
   // A food the second reading misses is named.

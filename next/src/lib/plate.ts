@@ -258,7 +258,7 @@ export const itemFromEstimate = (i: PlateItem, f: Food): PlateItem => ({
   key: i.key, said: i.said, from: [...(i.from ?? []), norm(f.name)],
 })
 
-const names = (i: PlateItem) => i.from ?? [norm(i.name)]
+const names = (i: PlateItem) => [...(i.from ?? []), norm(i.name)]
 const like = (a: PlateItem) => (b: PlateItem) => names(a).some((n) => names(b).includes(n))
 
 // He changed the text. What was on the plate for the same words stays as he left it: the food, the
@@ -286,7 +286,9 @@ export function retype(plate: PlateItem[], gone: string[], fresh: PlateItem[]): 
     return o ? { ...o, said: n.said, ...(!n.gramsGuess && { grams: n.grams, gramsGuess: false }) } : n
   })
   const kept = plate.filter((i) => !i.said && !items.some((n) => n.key === i.key))
-  return { items: [...kept, ...items], gone: still }
+  // He deleted the words of a food the photo saw too: the food is still there.
+  const back = old.filter((o) => o.source === 'photo' || o.read).map((o) => ({ ...o, said: undefined }))
+  return { items: [...kept, ...back, ...items], gone: still }
 }
 
 export const byHand = (i: PlateItem) => i.fixed || (i.source !== 'said' && i.source !== 'photo')
@@ -392,9 +394,10 @@ export function itemFromRow(r: MealRow): PlateItem {
   const per = (n: number) => (r.grams > 0 ? (n * 100) / r.grams : 0)
   const notes = r.notes ?? ''
   const at = notes.match(/\| at (\d+) (\d+)/)
+  const read = notes.match(/\| read ([^|]+)/)?.[1].trim() ?? (/\bphoto\b/.test(notes) ? `${r.name} ${r.grams}` : undefined)
   return {
     ...(r.item_id && /^\d{8,14}$/.test(r.item_id) ? { barcode: r.item_id } : {}),
-    read: notes.match(/\| read ([^|]+)/)?.[1].trim() ?? (/\bphoto\b/.test(notes) ? `${r.name} ${r.grams}` : undefined),
+    ...(read && { read, from: [norm(splitRead(read)?.name ?? r.name)] }),
     at: at ? [Number(at[1]), Number(at[2])] : undefined,
     key: r.id, name: r.name, grams: r.grams, source: 'typed',
     per100: { kcal: per(r.kcal), protein: per(r.protein), carb: per(r.carb), fat: per(r.fat) },
