@@ -43,7 +43,7 @@ import type { CaptureMode } from './Capture'
 const Capture = lazy(() => orReload(() => import('./Capture'), hasUnsent).then((m) => ({ default: m.Capture })))
 import { AddPicture, type NewMeal } from './AddPicture'
 import { CheckMeals, dayName, MealView, Pictures, shortName } from './Meal'
-import { DaySheet, MealList, Month } from './Month'
+import { MealList, Month } from './Month'
 import { UsualCards } from './UsualCards'
 import { CalendarIcon, CameraIcon, CheckIcon, ChevronRightIcon, FlameIcon, PictureIcon, TypeIcon } from './Icons'
 import { FirstOpen, WeekPage, YearStory } from './Recap'
@@ -181,8 +181,10 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   const [told, setTold] = useSaved<Record<string, boolean>>('doubles-told', {}) // the same food or another one, by `keyOf`
   const [left, setLeft] = useSaved<Left[]>('doubles-left', [])
   const [checking, setChecking] = useState(false)
-  const [month, setMonth] = useState(false)
-  const [day, setDay] = useState<string | null>(null) // the small page of one day
+  const [month, setMonth] = useState<string | null>(null) // the open month page, '2026-12'
+  const [day, setDay] = useState<string | null>(null) // the day before today he looks at
+  const [past, setPast] = useState<{ day: string; logs: FoodLog[]; photos: KeptPhoto[] } | null>(null) // from the server: days too old for `data` and `kept`
+  const [pastFailed, setPastFailed] = useState(false)
   const gone = useSyncExternalStore(deleted.subscribe, deleted.get)
   const [pull, setPull] = useState(0)
   const [edits, setEdits] = useState(0) // the month page loads again after a change
@@ -215,7 +217,8 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     if (!shot || taken.current === shot) return
     taken.current = shot
     onShot()
-    setMonth(false)
+    setMonth(null)
+    setDay(null)
     snap(shot)
   }, [shot]) // eslint-disable-line
 
@@ -233,6 +236,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     const next = withRows(data, rows)
     const after = rewardsOf(next, today)
     setData((d) => d && withRows(d, rows))
+    setPast((p) => p && { ...p, logs: [...p.logs.filter((l) => !rows.some((r) => r.id === l.id)), ...rows.filter((r) => r.date === p.day)] })
     api.writeCache(withRows(api.readCache() ?? data, rows)) // not from `data`: another save may be newer
     setEdits((n) => n + 1)
     const g = gainOf(before, after)
@@ -292,7 +296,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
         onToast(files.length > 1 ? 'One picture does not open. The others are here.' : 'This picture does not open. Pick another one.')
       }
     }
-    const now = { date: localDate(), time: localTime() }
+    const now = { date: day ?? localDate(), time: localTime() } // the day he looks at
     // More close-ups than fit: the rest is asked as its own.
     const fit = byMeal(pics).flatMap((m) => Array.from({ length: Math.ceil(m.length / MAX_PICTURES) }, (_, i) => m.slice(i * MAX_PICTURES, (i + 1) * MAX_PICTURES)))
     lookOver(fit.map((m) => ({ files: m.map((p) => p.file), at: m[0].at ?? now, ask: !m[0].at })))
@@ -302,6 +306,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   function addMeal(id: string, [file, ...more]: File[], at: Taken, about: string) {
     setAdding((l) => l.filter((m) => m.id !== id))
     void api.photos.add(file, at.date, at.time, undefined, { more, about }, id)
+    goDay(today) // there he sees it being sent
     onToast(`Added: ${mealName(at.time)}, ${at.date === today ? '' : `${dayName(at.date)}, `}${at.time}`)
   }
 
@@ -465,7 +470,6 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     const ids = logs.map((l) => l.id)
     const pics = [...new Set([...kept.filter((p) => p.logs.some((l) => ids.includes(l))), ...(pic?.id ? [pic as KeptPhoto] : [])])]
     setOpen(null)
-    setDay(null)
     hide(ids)
     const said = `${mealName(logs[0].time)} deleted`
     const undo = afterUndo((left) => {
@@ -484,7 +488,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
         (id) => !!data?.history.some((l) => l.id === id),
         (ids) => api.saveMeal(logs.map((l, i) => ({ ...itemFromRow(l), key: ids[i] })), day, localTime(), null),
       )
-      setDay(null)
+      goDay(day)
       applyRows(rows)
       onToast(`${mealName(logs[0].time)} copied to today`, { label: 'Undo', run: () => void undoRows(rows) })
     } catch {
@@ -557,6 +561,16 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   }
 
   const today = localDate(now)
+
+  // Today closes the streak and the month page too; the back arrow of another day returns to them.
+  function goDay(d: string) {
+    setDay(d < today ? d : null)
+    if (d >= today) {
+      setSheet(null)
+      setMonth(null)
+    }
+  }
+  useEffect(() => void scrollTo(0, 0), [day])
 
   const refresh = useCallback(async () => {
     if (loading.current) return
@@ -682,14 +696,14 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     if (k === 'streak') setSheet({ kind: 'streak' })
     if (k === 'day') setSheet({ kind: 'day', streak: 13, gold: false, saved: false })
     if (k === 'saved') setSheet({ kind: 'day', streak: 13, gold: false, saved: true })
-    if (k === 'daypage') setDay(data.today)
+    if (k === 'daypage') setDay(addDays(data.today, -1))
     if (k === 'meal') {
       const l = meals(rows).at(-1)!.logs
       setOpen({ rows: l, logs: l, date: l[0].date, time: l[0].time, pick: l[0].id })
     }
     if (k === 'check') setChecking(true)
     if (k === 'week' || k === 'year' || k === 'first') setRecap(k)
-    if (k === 'month') setMonth(true)
+    if (k === 'month') setMonth(data.today.slice(0, 7))
   }, [api, data])
 
   // The very first time he opens it, and the week when he taps the Sunday alert.
@@ -786,6 +800,15 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     },
     [api, edits, gone], // eslint-disable-line
   )
+  useEffect(() => {
+    setPastFailed(false)
+    if (!day || day >= addDays(today, -6)) return
+    let live = true
+    loadMonth(day, day).then((r) => live && setPast({ day, ...r }), () => live && setPastFailed(true))
+    return () => {
+      live = false
+    }
+  }, [day, today, loadMonth])
 
   // One short line when the day is over: after 21:00 with dinner in, once.
   useEffect(() => {
@@ -842,7 +865,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   const face = asked && MOODS.includes(asked) ? asked : mood
 
   const streak = view && (
-    <button className={`streak ${flameClass(view.rewards)}`} aria-label={`${view.streak} day streak. Open streak`} onClick={() => setSheet({ kind: 'streak' })}>
+    <button className={`streak ${flameClass(view.rewards)}`} aria-label={`${view.streak} day streak. Open streak`} onClick={() => (goDay(today), setSheet({ kind: 'streak' }))}>
       <FlameIcon />
       {view.streak}
     </button>
@@ -892,11 +915,19 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     })
   }
   // Also a close-up that came later and joined the meal. By id: a link gets renewed while the page is open.
+  const older = day && past?.day === day ? past : null
+  const photos = older ? [...kept, ...older.photos.filter((p) => !kept.some((k) => k.id === p.id))] : kept
   const picturesFor = ({ pic, logs = [] }: Open) =>
-    pic ? [pic, ...kept.filter((p) => p.id !== pic.id && logs.some((l) => p.logs.includes(l.id)))].flatMap((p) => [p.photo, ...(p.more ?? [])]).filter(Boolean) : []
-  const over = kcalTarget > 0 && view.eaten.kcal > kcalTarget
-  const proteinDone = proteinTarget > 0 && view.eaten.protein >= proteinTarget
-  const strip = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6))
+    pic ? [pic, ...photos.filter((p) => p.id !== pic.id && logs.some((l) => p.logs.includes(l.id)))].flatMap((p) => [p.photo, ...(p.more ?? [])]).filter(Boolean) : []
+  // The day on the page: today, or the one he tapped. Null while an old one loads.
+  const logs = !day ? view.logs : day >= addDays(today, -HISTORY_DAYS) ? view.history.filter((l) => l.date === day) : (older?.logs.filter((l) => !gone.has(l.id)) ?? null)
+  const eaten = totals(logs ?? [])
+  const blank = !!day && !logs?.length // nothing logged is not "2,000 kcal left"
+  const over = kcalTarget > 0 && eaten.kcal > kcalTarget
+  const proteinDone = proteinTarget > 0 && eaten.protein >= proteinTarget
+  // The last seven days, or the week around an older one.
+  const end = day && day < addDays(today, -6) ? addDays(day, 3) : today
+  const strip = Array.from({ length: 7 }, (_, i) => addDays(end, i - 6))
   const nextMeal = view.hist.find((h) => h.id === view.cards.slot)
 
   const sunday = new Date(`${today}T12:00`).getDay() === 0
@@ -941,14 +972,24 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
       )}
     </>
   )
-  const dayPage = day && !open && (
-    <DaySheet day={day} today={today} logs={view.history.filter((l) => l.date === day)} photos={kept} kcalTarget={kcalTarget} onMeal={openLogs} onHold={(logs, pic) => setHeld({ logs, pic })} onClose={() => setDay(null)} />
-  )
 
-  if (month)
+  if (month && !day)
     return (
       <>
-        <Month today={today} history={view.history} kcalTarget={kcalTarget} from={startsOn(storedUser(localStorage))} load={loadMonth} onMeal={openLogs} onHold={(logs, pic) => setHeld({ logs, pic })} onClose={() => setMonth(false)} />
+        <Month
+          start={month}
+          today={today}
+          history={view.history}
+          kcalTarget={kcalTarget}
+          from={startsOn(storedUser(localStorage))}
+          load={loadMonth}
+          onDay={(d, got) => {
+            setMonth(d.slice(0, 7))
+            setPast(got && { day: d, logs: got.logs.filter((l) => l.date === d), photos: got.photos })
+            goDay(d)
+          }}
+          onClose={() => setMonth(null)}
+        />
         {pages}
       </>
     )
@@ -957,33 +998,41 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     <>
       {puller}
       <header className="big">
+        {day && (
+          <>
+            <button className="icon-btn" data-back aria-label="Back" onClick={() => setDay(null)}>
+              <ChevronRightIcon className="flip" />
+            </button>
+            <p className="big-day-name card-title">{day >= addDays(today, -6) ? dayName(day) : new Date(`${day}T12:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</p>
+          </>
+        )}
         {streak}
         <h1>
           <span className="big-number">
-            <Count value={kcalTarget > 0 ? Math.abs(kcalTarget - view.eaten.kcal) : view.eaten.kcal} />
+            <Count value={kcalTarget > 0 && !blank ? Math.abs(kcalTarget - eaten.kcal) : eaten.kcal} />
           </span>
-          <span className="big-label">{kcalTarget > 0 ? (over ? 'kcal over' : 'kcal left') : 'kcal eaten'}</span>
+          <span className="big-label">{kcalTarget > 0 && !blank ? (over ? 'kcal over' : 'kcal left') : 'kcal eaten'}</span>
         </h1>
         {kcalTarget > 0 && (
           <button className="link-btn goal-btn" aria-label={`of ${fmt(kcalTarget)} kcal. Change your calorie goal`} onClick={() => setGoal(kcalTarget)}>
             of {fmt(kcalTarget)}
           </button>
         )}
-        {over && <p className="small muted">{headline('over', today)}</p>}
+        {over && <p className="small muted">{headline('over', day ?? today)}</p>}
       </header>
-      <dl className="stats" aria-label="Today">
+      <dl className="stats" aria-label={day ? dayName(day) : 'Today'}>
         <div>
           <dt>eaten</dt>
-          <dd>{fmt(view.eaten.kcal)}</dd>
+          <dd>{fmt(eaten.kcal)}</dd>
         </div>
         <div>
           <dt>protein</dt>
-          <dd>{fmt(view.eaten.protein)} g</dd>
+          <dd>{fmt(eaten.protein)} g</dd>
         </div>
         {proteinTarget > 0 && (
           <div>
             <dt>{proteinDone ? 'goal reached' : 'protein to go'}</dt>
-            <dd>{proteinDone ? <CheckIcon className="tick" /> : `${fmt(proteinTarget - view.eaten.protein)} g`}</dd>
+            <dd>{proteinDone ? <CheckIcon className="tick" /> : `${fmt(proteinTarget - eaten.protein)} g`}</dd>
           </div>
         )}
       </dl>
@@ -1004,9 +1053,9 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
         </button>
       </p>}
 
-      <nav className="strip" aria-label="Last seven days">
+      <nav className="strip" aria-label="Seven days">
         {strip.map((d) => (
-          <button key={d} aria-current={d === today ? 'date' : undefined} aria-label={dayName(d)} onClick={() => setDay(d)}>
+          <button key={d} aria-current={d === (day ?? today) ? 'date' : undefined} aria-label={dayName(d)} onClick={() => goDay(d)}>
             {dayName(d)[0]}
             <b>{Number(d.slice(8))}</b>
             <i className={view.dates.has(d) ? 'on' : view.rewards.frozen.has(d) ? 'ice' : undefined} />
@@ -1014,7 +1063,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
         ))}
       </nav>
 
-      {(sending.length > 0 || waiting.length > 0 || found.length > 0 || asking.length > 0 || left.length > 0) && (
+      {!day && (sending.length > 0 || waiting.length > 0 || found.length > 0 || asking.length > 0 || left.length > 0) && (
         <section className="news" aria-label="New photos">
           {sending.map((s) => (
             <div key={s.photo} className="news-row" role="status">
@@ -1156,21 +1205,37 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
         </section>
       )}
 
-      {(sunday || lastDay) && (
+      {!day && (sunday || lastDay) && (
         <button className="news-row recap-row" onClick={() => setRecap(lastDay ? 'year' : 'week')}>
           <MoodPic mood="proud" size={56} />
           <b className="card-title">{lastDay ? 'Your year in food' : 'Your week'}</b>
           <ChevronRightIcon />
         </button>
       )}
-      {view.logs.length > 0 && <AskAlerts />}
+      {!day && view.logs.length > 0 && <AskAlerts />}
 
-      {view.cards.foods.length > 0 && (
+      {!day && view.cards.foods.length > 0 && (
         <UsualCards key={`${today}-${view.cards.slot}`} title={nextMeal ? `Usual at ${nextMeal.label.toLowerCase()}` : 'Your usual foods'} around={nextMeal?.usual} foods={view.cards.foods} onLog={(u) => void logUsual([u])} />
       )}
 
       <div>
-        {!view.logs.length && !sending.length && !waiting.length && (
+        {day && !logs && (
+          <p className="muted">
+            {pastFailed ? 'Could not load this day. Check your connection. ' : 'Loading'}
+            {pastFailed && (
+              <button className="link-btn" onClick={() => setEdits((n) => n + 1)}>
+                Try again
+              </button>
+            )}
+          </p>
+        )}
+        {day && logs && !logs.length && (
+          <div className="empty-day">
+            <MoodPic mood="off" size={170} />
+            <h2 className="card-title">{headline('empty', day)}</h2>
+          </div>
+        )}
+        {!day && !view.logs.length && !sending.length && !waiting.length && (
           <div className="empty-day">
             <MoodPic mood={face} size={170} />
             <h2 className="card-title">{view.loggedToday ? headline('empty', today) : pickLine(MOOD_LINES[face], today + face)}</h2>
@@ -1180,28 +1245,30 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
             </button>
           </div>
         )}
-        {ahead > 0 && (
+        {!day && ahead > 0 && (
           <p className="muted">
             {ahead === 1 ? '1 meal is' : `${ahead} meals are`} saved for a day that has not started here yet.
           </p>
         )}
-        <MealList logs={view.logs} photos={kept} onMeal={openLogs} onHold={(logs, pic) => setHeld({ logs, pic })} />
+        <MealList logs={logs ?? []} photos={photos} onMeal={openLogs} onHold={(logs, pic) => setHeld({ logs, pic })} />
         <button className="list-row way-in" onClick={() => library.current?.click()}>
           <PictureIcon />
           <b className="list-main">Add pictures from your photos</b>
         </button>
         <FileInput ref={library} onFiles={(files) => void insert(files)} />
-        <button className="list-row way-in" onClick={() => setMonth(true)}>
+        <button className="list-row way-in" onClick={() => (setMonth((day ?? today).slice(0, 7)), setDay(null))}>
           <CalendarIcon />
           <b className="list-main">Other days</b>
         </button>
-        <button className="list-row way-in" onClick={() => setCapture({ mode: 'plate' })}>
-          <TypeIcon />
-          <b className="list-main">Log without a photo</b>
-        </button>
+        {/* It saves at the time of now, so not on another day. */}
+        {!day && (
+          <button className="list-row way-in" onClick={() => setCapture({ mode: 'plate' })}>
+            <TypeIcon />
+            <b className="list-main">Log without a photo</b>
+          </button>
+        )}
       </div>
 
-      {dayPage}
       {pages}
 
       {goal !== null && (
@@ -1282,7 +1349,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
           photos={kept}
           canRest={!view.loggedToday}
           onRest={restToday}
-          onDay={setDay}
+          onDay={goDay}
           onClose={() => setSheet(null)}
           onToast={onToast}
           settings={footer}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { addDays, fmt, meals, totals, type FoodLog } from '../lib/day'
+import { addDays, fmt, meals, type FoodLog } from '../lib/day'
 import { HISTORY_DAYS } from '../lib/food'
 import type { KeptPhoto } from '../lib/capture'
 import { dayName, mealLine } from './Meal'
@@ -8,13 +8,13 @@ import { headline } from '../lib/words'
 import { BowlIcon, ChevronRightIcon } from './Icons'
 
 type Props = {
+  start: string // the month it opens on
   today: string
   history: FoodLog[] // the last weeks, always up to date
   kcalTarget: number
   from: string // no month before this day's
   load: (from: string, to: string) => Promise<{ logs: FoodLog[]; photos: KeptPhoto[] }>
-  onMeal: (logs: FoodLog[], photo?: KeptPhoto) => void
-  onHold: (logs: FoodLog[], photo?: KeptPhoto) => void
+  onDay: (date: string, got: { logs: FoodLog[]; photos: KeptPhoto[] } | null) => void // with what is loaded already
   onClose: () => void
 }
 
@@ -25,10 +25,9 @@ const move = (ym: string, n: number) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`
 }
 
-// Any day of any month: a dot under each day he logged, tap one to see its meals.
-export function Month({ today, history, kcalTarget, from, load, onMeal, onHold, onClose }: Props) {
-  const [ym, setYm] = useState(today.slice(0, 7))
-  const [day, setDay] = useState<string | null>(null)
+// Any day of any month: the stronger the color, the more he ate; tap one to open it.
+export function Month({ start, today, history, kcalTarget, from, load, onDay, onClose }: Props) {
+  const [ym, setYm] = useState(start)
   const [got, setGot] = useState<{ ym: string; logs: FoodLog[]; photos: KeptPhoto[] } | null>(null)
   const [failed, setFailed] = useState(false)
   const [y, m] = ym.split('-').map(Number)
@@ -84,7 +83,7 @@ export function Month({ today, history, kcalTarget, from, load, onMeal, onHold, 
         {Array.from({ length: last }, (_, i) => {
           const date = `${ym}-${pad(i + 1)}`
           return (
-            <button key={date} className={(kcal.get(date) ?? 0) > most * 0.55 ? 'full' : undefined} style={{ ...(i ? {} : { gridColumnStart: blank + 1 }), '--full': `${Math.min(100, ((kcal.get(date) ?? 0) / most) * 100)}%` } as React.CSSProperties} disabled={date > today} aria-current={date === today ? 'date' : undefined} aria-label={`${dayName(date)}${kcal.has(date) ? `, ${fmt(kcal.get(date)!)} kcal` : ''}`} onClick={() => setDay(date)}>
+            <button key={date} className={(kcal.get(date) ?? 0) > most * 0.55 ? 'full' : undefined} style={{ ...(i ? {} : { gridColumnStart: blank + 1 }), '--full': `${Math.min(100, ((kcal.get(date) ?? 0) / most) * 100)}%` } as React.CSSProperties} disabled={date > today} aria-current={date === today ? 'date' : undefined} aria-label={`${dayName(date)}${kcal.has(date) ? `, ${fmt(kcal.get(date)!)} kcal` : ''}`} onClick={() => onDay(date, got?.ym === ym ? got : null)}>
               {i + 1}
             </button>
           )
@@ -97,33 +96,14 @@ export function Month({ today, history, kcalTarget, from, load, onMeal, onHold, 
           <h2 className="card-title">{headline('empty', ym)}</h2>
         </div>
       )}
-      {day && <DaySheet day={day} today={today} logs={logs.filter((l) => l.date === day)} photos={got?.photos ?? []} kcalTarget={kcalTarget} onMeal={(l, p) => (setDay(null), onMeal(l, p))} onHold={(l, p) => (setDay(null), onHold(l, p))} onClose={() => setDay(null)} />}
     </>
   )
 }
 
-// One day, as a small page from below.
-export function DaySheet({ day, today, logs, photos, kcalTarget, onMeal, onHold, onClose }: { day: string; today: string; logs: FoodLog[]; photos: KeptPhoto[]; kcalTarget: number; onMeal: Props['onMeal']; onHold: Props['onMeal']; onClose: () => void }) {
-  const sum = totals(logs)
-  return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <section className="sheet day-sheet" role="dialog" aria-modal="true" aria-label={dayName(day)} onClick={(e) => e.stopPropagation()}>
-        <span className="sheet-grip" />
-        <h2 className="sheet-title">{day === today ? 'Today' : dayName(day)}</h2>
-        <p className="sheet-sub">
-          {logs.length ? `${fmt(sum.kcal)}${kcalTarget ? ` of ${fmt(kcalTarget)}` : ''} kcal${day === today ? ' so far' : ''}, ${fmt(sum.protein)} g protein` : headline('empty', day)}
-        </p>
-        <MealList logs={logs} photos={photos} onMeal={onMeal} onHold={onHold} />
-        <button className="btn sheet-btn" data-back autoFocus onClick={onClose}>
-          Done
-        </button>
-      </section>
-    </div>
-  )
-}
+type OnMeal = (logs: FoodLog[], photo?: KeptPhoto) => void
 
 // His meals of one day, newest first, each with its photo.
-export function MealList({ logs, photos, onMeal, onHold }: { logs: FoodLog[]; photos: KeptPhoto[]; onMeal: Props['onMeal']; onHold: Props['onMeal'] }) {
+export function MealList({ logs, photos, onMeal, onHold }: { logs: FoodLog[]; photos: KeptPhoto[]; onMeal: OnMeal; onHold: OnMeal }) {
   return (
     <ul className="list">
       {meals(logs).reverse().map((m) => {

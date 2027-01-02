@@ -297,6 +297,8 @@ button.num-field { border: 0; color: inherit; }
 .big .goal-btn { margin: 0; }
 .big p { margin: 0; }
 .big .streak { position: absolute; top: calc(env(safe-area-inset-top) + 14px); right: var(--pad-x); margin: 0; padding: 0 14px; border-radius: var(--r-pill); background: var(--surface); box-shadow: var(--shadow-card); }
+.big > .icon-btn { position: absolute; top: calc(env(safe-area-inset-top) + 14px); left: var(--pad-x); }
+.big .big-day-name { position: absolute; top: calc(env(safe-area-inset-top) + 14px); inset-inline: 84px; line-height: 44px; }
 .stats { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: -64px 0 0; padding: 16px 8px; border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card); text-align: center; }
 .stats > div { display: flex; flex-direction: column-reverse; }
 .stats dt { font: var(--t-small); color: var(--ink2); }

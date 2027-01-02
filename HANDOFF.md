@@ -1054,3 +1054,10 @@ Review fixes done, pushed as 927ea1a (31 Dec): pull to close is off while there 
 - Edwin: "Rewrite the history". His private mail addresses are out of every commit on GitHub. The files and the app did not change, only the commit ids. The ids in this file are already the new ones. Never write an old id into this public repo: GitHub may still show the old commit for it.
 - An old id from a chat or a note: look it up in `~/Documents/Agents/Sevro/ops/saulog-os-audit/history-rewrite-2027-01-02.nosync/clone/.git/filter-repo/commit-map`.
 - The full copy from before is in `history-copy-2027-01-02.nosync` in that same audit folder. It holds the old addresses: never push it, nor the old local `worktree-agent-*` branches.
+
+## UPDATE 2 Jan 2027: a past day is a full page, like today
+
+- Edwin: "let it be the same format as the today one. i dont want it just popping out from below". Tapping a day in the strip, on the month page or on the streak page now shows it on the food page itself (`day` in `Kain.tsx`). The small page from below (`DaySheet`) is gone.
+- The back arrow returns to where he came from: today, the month or the streak page. Days older than `HISTORY_DAYS` come from the server (`past`).
+- Hidden on a past day, because it belongs to now: new photos, usual foods, "Log without a photo". After he adds a picture there, the page goes to today, where he sees it being sent. A picture without a time suggests the day he looks at.
+- Tested in the demo at iPhone size: change, delete, Undo and copy on a past day, an old day, an empty day, light and dark. Not yet on his iPhone.
