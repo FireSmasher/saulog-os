@@ -74,7 +74,7 @@ export const demoApi: KainApi = {
   saveMeal: async (items, date, time) => items.map((i) => toRow(i, date, time)),
   readCache: () => null,
   writeCache: () => {},
-  waiting: { get: () => 0, subscribe: () => () => {} },
+  waiting: { get: () => 0, refused: () => '', subscribe: () => () => {} },
   photos: createPhotoQueue(memoryDisk(), () => new Promise((r) => setTimeout(r, 1500))),
   unsend: async () => {},
   snaps: {

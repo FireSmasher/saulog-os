@@ -55,7 +55,8 @@ export type KainApi = {
   writeCache: (data: KainData) => void
   // Log, edit and delete are done once they are on the phone; `waiting` counts what a try left behind.
   saveMeal: SaveMeal
-  waiting: { get: () => number; subscribe: (f: () => void) => () => void }
+  // `refused`: 'date time' of a food the server does not take, '' when there is none.
+  waiting: { get: () => number; refused: () => string; subscribe: (f: () => void) => () => void }
   photos: PhotoQueue
   unsend: (s: { id: string; date: string; time: string }) => Promise<void>
   // Take a photo: it logs itself once the foods are read. Photos his Mac found wait for a Yes.
@@ -186,6 +187,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   const [edits, setEdits] = useState(0) // the month page loads again after a change
   const sending = useSyncExternalStore(api.photos.subscribe, api.photos.get)
   const unsaved = useSyncExternalStore(api.waiting.subscribe, api.waiting.get)
+  const [refusedOn, refusedAt] = useSyncExternalStore(api.waiting.subscribe, api.waiting.refused).split(' ')
   const own = useRef(false) // this page made the change, so it shows it already
   const changed = () => {
     own.current = true
@@ -984,7 +986,12 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
 
       {unsaved > 0 && (
         <p className="small muted offline-note" role="status">
-          {unsaved} {unsaved === 1 ? 'change waits' : 'changes wait'} on this phone. {unsaved === 1 ? 'It sends itself' : 'They send themselves'} when you have internet.
+          {unsaved} {unsaved === 1 ? 'change waits' : 'changes wait'} on this phone.{' '}
+          {!refusedOn
+            ? `${unsaved === 1 ? 'It sends itself' : 'They send themselves'} when you have internet.`
+            : refusedAt === '-'
+              ? 'The server does not take it.'
+              : `The server does not take ${mealName(refusedAt)}, ${refusedOn === today ? '' : `${dayName(refusedOn)}, `}${refusedAt}. Open it to correct or delete it.`}
         </p>
       )}
       {error && <p className="small muted offline-note">No internet. This is your last saved day.{' '}

@@ -42,7 +42,11 @@ export function createFoodQueue(uid: string, db: FoodDb, store: Store) {
 
   const pages = new Set<() => void>()
   let waiting = ops().length // what a try left behind, so a normal save shows nothing
+  // A change the server says no to does not send itself. 'date time' of it, '' when there is none.
+  let refused = ''
+  let said = '' // while a try is under way
   const show = () => {
+    refused = said
     waiting = ops().length
     pages.forEach((f) => f())
   }
@@ -59,6 +63,7 @@ export function createFoodQueue(uid: string, db: FoodDb, store: Store) {
 
   // In order. A change the server refuses keeps back only later changes to the same food.
   async function drain() {
+    said = ''
     const stuck = new Set<string>()
     const tried = new Set<string>()
     const rows = (o: Op) => [...(o.put ?? []).map((r) => r.id), ...(o.del ?? [])]
@@ -80,7 +85,10 @@ export function createFoodQueue(uid: string, db: FoodDb, store: Store) {
           // it is in `done`, and sending it again is safe
         }
       } catch (e) {
-        if (!(e as { code?: unknown } | null)?.code) return // no internet: the rest would fail too
+        const code = String((e as { code?: unknown } | null)?.code ?? '')
+        if (!code) return // no internet: the rest would fail too
+        // Wrong in itself (22, 23) or not allowed (42). The rest is a busy server or an old sign-in: that passes.
+        if (/^(22|23|42)/.test(code)) said ||= op.put?.[0] ? `${op.put[0].date} ${op.put[0].time}` : '- -'
         rows(op).forEach((id) => stuck.add(id))
       } finally {
         now = ''
@@ -124,6 +132,7 @@ export function createFoodQueue(uid: string, db: FoodDb, store: Store) {
     unsend: (s: Sent) => push({ unsend: s }),
     send,
     waiting: () => waiting,
+    refused: () => refused,
     subscribe: (f: () => void) => {
       pages.add(f)
       return () => void pages.delete(f)

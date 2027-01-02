@@ -13,11 +13,12 @@ export function readList(k: string, store: Store = localStorage): WeightRow[] {
     return []
   }
 }
-export function writeList(k: string, v: WeightRow[], store: Store = localStorage): void {
+export function writeList(k: string, v: WeightRow[], store: Store = localStorage): boolean {
   try {
     store.setItem(k, JSON.stringify(v))
+    return true
   } catch {
-    // storage blocked: fine
+    return false // the phone is full or blocked
   }
 }
 
@@ -41,8 +42,9 @@ export async function sendWaitingWeights(uid: string, save: (w: WeightRow) => Pr
   for (const w of readList(waitingKey(uid), store)) {
     try {
       await save(w)
-    } catch {
-      return
+    } catch (e) {
+      if ((e as { code?: unknown } | null)?.code) continue // the server refuses this one, not the others
+      return // no internet: the rest would fail too
     }
     weightSent(uid, w, store)
   }

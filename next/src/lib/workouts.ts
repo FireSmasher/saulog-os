@@ -58,13 +58,13 @@ export const setDb = (userId: string): SetDb => ({
       .abortSignal(soon())
     if (error) throw error
   },
-  update: async (id, sets) => {
-    const { data, error } = await supabase.from('workout_logs').update({ sets }).eq('id', id).eq('user_id', userId).select('id').abortSignal(soon())
+  update: async (id, sets, was) => {
+    const { data, error } = await supabase.from('workout_logs').update({ sets }).eq('id', id).eq('user_id', userId).eq('sets', JSON.stringify(was)).select('id').abortSignal(soon())
     if (error) throw error
     return data.length
   },
-  remove: async (id) => {
-    const { data, error } = await supabase.from('workout_logs').delete().eq('id', id).eq('user_id', userId).select('id').abortSignal(soon())
+  remove: async (id, was) => {
+    const { data, error } = await supabase.from('workout_logs').delete().eq('id', id).eq('user_id', userId).eq('sets', JSON.stringify(was)).select('id').abortSignal(soon())
     if (error) throw error
     return data.length
   },

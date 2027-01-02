@@ -121,11 +121,11 @@ test('a food the server refuses can still be corrected and deleted', async () =>
   p.s.refuse = 'bad'
   await p.q.put([food('bad'), food('b')])
   await p.q.send()
-  assert.equal(p.q.waiting(), 1)
+  assert.deepEqual([p.q.waiting(), p.q.refused()], [1, '2027-01-02 08:00']) // he is told which meal
   p.s.refuse = ''
   await p.q.put([food('bad', 50)])
   await p.q.send()
-  assert.deepEqual([p.q.waiting(), p.s.rows.get('bad')?.kcal, p.s.rows.has('b')], [0, 50, true])
+  assert.deepEqual([p.q.waiting(), p.q.refused(), p.s.rows.get('bad')?.kcal, p.s.rows.has('b')], [0, '', 50, true])
   p.s.refuse = 'worse'
   await p.q.put([food('worse')])
   await p.q.send()

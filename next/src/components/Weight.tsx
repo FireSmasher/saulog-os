@@ -54,7 +54,7 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
   async function save() {
     if (value === null) return
     const w: WeightRow = { ...stampWeighIn(picked, { date, time }), kg: value, source: 'app' }
-    writeList(PENDING, merge(readList(PENDING), [w]))
+    const kept = writeList(PENDING, merge(readList(PENDING), [w]))
     setRows((r) => merge(r, [w]))
     setKg('')
     setOpen(false)
@@ -64,6 +64,11 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
       onToast(`${value} kg saved${w.time ? ` at ${w.time}` : ''}`)
       void sync()
     } catch {
+      if (!kept) {
+        setKg(String(value))
+        setOpen(true)
+        return onToast('Not saved: no internet, and this phone is full. Try again.')
+      }
       onToast(`Weight kept on this phone · ${value} kg. It goes up when you are online.`)
     }
   }

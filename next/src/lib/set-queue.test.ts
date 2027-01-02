@@ -34,18 +34,18 @@ function server(rows: Raw[] = []) {
       s.rows.push(structuredClone({ id: r.id, date: r.date, time: r.time, split: r.split, exercise: r.exercise, sets: r.sets }))
       reply(null)
     },
-    update: async (id, sets) => {
+    update: async (id, sets, was) => {
       net()
       if (s.deaf) return 0
-      const r = s.rows.find((x) => x.id === id)
+      const r = s.rows.find((x) => x.id === id && JSON.stringify(x.sets) === JSON.stringify(was))
       if (r) r.sets = structuredClone(sets)
       return reply(r ? 1 : 0)
     },
-    remove: async (id) => {
+    remove: async (id, was) => {
       net()
       if (s.deaf) return 0
       const n = s.rows.length
-      s.rows = s.rows.filter((x) => x.id !== id)
+      s.rows = s.rows.filter((x) => x.id !== id || JSON.stringify(x.sets) !== JSON.stringify(was))
       return reply(n - s.rows.length)
     },
   }
@@ -75,6 +75,23 @@ test('two devices: a set logged on an old list never removes the other device it
   await tap(b, 'Row', set(10, '18:04:00'))
   assert.deepEqual(reps('Row'), [8, 9, 10])
   assert.deepEqual(shown(b, 'Row'), [8, 9, 10])
+})
+
+test('two devices in the same instant: both read, then both write, and no set is lost', async () => {
+  const { db, reps } = server([row('r1', 'Row', [set(8, '18:00:00')])])
+  let both = () => {}
+  const read = new Promise<void>((r) => (both = r))
+  let n = 0
+  const slow: SetDb = { ...db, day: async (d) => {
+    const rows = await db.day(d)
+    if (++n === 2) both()
+    await read
+    return rows
+  } }
+  const [a, b] = [createSetQueue('u', slow, phone()), createSetQueue('u', slow, phone())]
+  await Promise.all([a.load(), b.load()])
+  await Promise.all([tap(a, 'Row', set(9, '18:02:00')), tap(b, 'Row', set(10, '18:03:00'))])
+  assert.deepEqual([reps('Row'), a.waiting(), b.waiting()], [[8, 9, 10], 0, 0])
 })
 
 test('two devices: both start the same exercise, one row holds both sets', async () => {

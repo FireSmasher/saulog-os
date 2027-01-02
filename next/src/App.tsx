@@ -132,7 +132,7 @@ function useLiveApi(food: Food): KainApi | null {
       readCache,
       writeCache,
       photos,
-      waiting: { get: queue.waiting, subscribe: queue.subscribe },
+      waiting: { get: queue.waiting, refused: queue.refused, subscribe: queue.subscribe },
       logAgain: async (template, today, id, time) => (await queue.put([usualRow(template, today, id, time)]))[0],
       saveMeal: async (items, date, time, photo) => {
         const rows = await queue.put(items.map((i) => toRow(i, date, time)))

@@ -2,8 +2,8 @@
 // first, then sent. Sending reads the row fresh from Supabase and changes only the sets
 // concerned, so another device's sets stay. Every change can safely be sent twice.
 // Pure: the database and the storage are passed in, so `npm test` covers it.
-// shortcut: two devices writing the same exercise in the same instant can still lose one
-// set (read, then write); closing that needs a SQL function.
+// A write only counts when the row is still what was read, so two devices at the same instant
+// lose nothing: the later one reads again.
 import type { WorkoutRow, WSet } from './buhat.ts'
 
 export type RawRow = { id: string; date: string; time: string; split: string; exercise: string; sets: unknown }
@@ -11,8 +11,9 @@ export type SetDb = {
   load: () => Promise<WorkoutRow[]>
   day: (date: string) => Promise<RawRow[]>
   insert: (r: RawRow & { notes: string }) => Promise<void>
-  update: (id: string, sets: unknown[]) => Promise<number> // rows changed
-  remove: (id: string) => Promise<number>
+  // `was`: the sets as they were read. Rows changed, 0 when they are something else by now.
+  update: (id: string, sets: unknown[], was: unknown[]) => Promise<number>
+  remove: (id: string, was: unknown[]) => Promise<number>
 }
 type Store = { getItem: (k: string) => string | null; setItem: (k: string, v: string) => void }
 
@@ -163,7 +164,7 @@ export function createSetQueue(uid: string, db: SetDb, store: Store) {
     changed(overlay(fresh, sent.slice(from)))
   }
 
-  async function write(op: Op): Promise<WorkoutRow[]> {
+  async function write(op: Op, tries = 3): Promise<WorkoutRow[]> {
     const day = await db.day(op.date)
     const row = rowOf(day.filter((r) => Array.isArray(r.sets)), op)
     const had = (row?.sets ?? []) as WSet[]
@@ -172,7 +173,10 @@ export function createSetQueue(uid: string, db: SetDb, store: Store) {
     if (!row) {
       if (!empty) await db.insert({ id: op.row, date: op.date, time: op.time, split: op.split, exercise: op.exercise, sets, notes: op.notes })
     } else if (JSON.stringify(sets) !== JSON.stringify(had)) {
-      if (!(await (empty ? db.remove(row.id) : db.update(row.id, sets)))) throw new Error('No row was changed')
+      if (!(await (empty ? db.remove(row.id, had) : db.update(row.id, sets, had)))) {
+        if (tries > 1) return write(op, tries - 1) // another device was faster: read again
+        throw new Error('No row was changed')
+      }
     }
     const rest = (base ?? []).filter((r) => r.id !== op.row)
     if (empty) return rest.filter((r) => r.id !== row?.id)
