@@ -17,7 +17,7 @@ test('without his own sign-in nothing is asked or deleted', async () => {
   assert.equal(calls.length, 2)
 })
 
-test('a call that hangs gives up, photos keep their own time', async () => {
+test('a call that hangs gives up, photos later than the rest', async () => {
   const signals: (AbortSignal | null | undefined)[] = []
   const hang = ((_: string, i?: RequestInit) => {
     signals.push(i?.signal)
@@ -25,9 +25,11 @@ test('a call that hangs gives up, photos keep their own time', async () => {
   }) as typeof fetch
   const alive = setTimeout(() => {}, 1000)
   await assert.rejects(guardFetch('key', hang, 5)(REST, as('his')))
+  const photo = guardFetch('key', hang, 5)('https://x.supabase.co/functions/v1/food-parse', as('his'))
+  await new Promise((r) => setTimeout(r, 15))
+  assert.equal(signals[1]?.aborted, false)
+  await assert.rejects(photo)
   clearTimeout(alive)
-  void guardFetch('key', hang, 5)('https://x.supabase.co/functions/v1/food-parse', as('his'))
-  assert.equal(signals[1], undefined)
 })
 
 test('a read that hangs is asked once, not four times', async () => {

@@ -2,7 +2,7 @@
 // Without internet the sign-in cannot renew itself, and the library then asks as a stranger: the
 // server answers "nothing there" or "0 rows deleted", which looks like a success. Such a call fails
 // here instead. A call that hangs gives up after 20 s, or the page would wait for it for ever.
-// Photos and their reading may take longer, so they keep their own time.
+// Photos and their reading may take longer: nine times as long.
 export const guardFetch =
   (key: string, go: typeof fetch = (...a) => fetch(...a), waitMs = 20_000): typeof fetch =>
   async (input, init) => {
@@ -11,8 +11,8 @@ export const guardFetch =
     const token = new Headers(init?.headers).get('Authorization')
     if (!signIn && (!token || token === `Bearer ${key}`)) throw new TypeError('No sign-in right now')
     const quick = signIn || path.startsWith('/rest/')
-    if (!quick || init?.signal) return go(input, init)
-    const signal = AbortSignal.timeout(waitMs)
+    if (init?.signal) return go(input, init)
+    const signal = AbortSignal.timeout(quick ? waitMs : 9 * waitMs)
     try {
       return await go(input, { ...init, signal })
     } catch (e) {

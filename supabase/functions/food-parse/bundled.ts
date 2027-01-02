@@ -18,7 +18,7 @@ function decide(name, guess, twice, near, lessons) {
 	if (as) {
 		const known = learned(lessons, name, as.name, Math.max(1, as.apart));
 		const sure = g.answer !== "new" && (known ?? (!!hit && g.answer === "same" && sameFood(as.name, name) && as.photo && as.apart <= SURE_MIN));
-		if (known !== false) return {
+		if (known !== false || hit && g.answer === "same") return {
 			id: as.id,
 			name: as.name,
 			time: as.time,

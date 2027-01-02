@@ -24,11 +24,13 @@ test('the same name is always a question, also when the model says new or said n
 
 test('two equal answers teach it, one or two different ones do not', () => {
   const said = (apart: number, same: boolean, name = 'Salted peanuts'): Lesson => ({ name, as: 'Salted peanuts', apart, same })
-  const ask = (l: Lesson[], apart = 43) => decide('Salted peanuts', same, false, [near({ apart })], l)
+  const ask = (l: Lesson[], apart = 43, guess: object = same) => decide('Salted peanuts', guess, false, [near({ apart })], l)
   assert.equal(ask([said(45, true)])?.sure, false)
   assert.equal(ask([said(45, true), said(50, true)])?.sure, true)
   assert.equal(ask([said(45, true), said(50, true)], 90)?.sure, false) // longer than he ever said "same" for
-  assert.equal(ask([said(40, false), said(60, false)]), null) // another one: counts without a question
+  const another = [said(40, false), said(60, false)]
+  assert.equal(ask(another, 43, { ...same, answer: 'unsure' }), null) // another one: counts without a question
+  assert.equal(ask(another)?.sure, false) // but the Mac sees the same one: he is asked, or two wrong taps would hold for good
   assert.equal(ask([said(40, false), said(60, false)], 10)?.sure, true)
   assert.equal(ask([said(45, true), said(45, false)])?.sure, false)
   assert.equal(learned([said(45, true, 'Tea'), said(45, true, 'Tea')], 'Salted peanuts', 'Salted peanuts', 43), null)

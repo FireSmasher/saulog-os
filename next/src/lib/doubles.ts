@@ -32,9 +32,9 @@ export function decide(name: string, guess: unknown, twice: unknown, near: Near[
   const two = twice === true ? learned(lessons, name, name, 0) : true // true: one portion
   if (as) {
     const known = learned(lessons, name, as.name, Math.max(1, as.apart)) // 0 is for two in one meal
-    // The Mac says it is another one, his answers say the same one: that is not sure.
+    // The Mac and his earlier answers do not agree: that is a question, so a wrong tap never teaches it for good.
     const sure = g.answer !== 'new' && (known ?? (!!hit && g.answer === 'same' && sameFood(as.name, name) && as.photo && as.apart <= SURE_MIN))
-    if (known !== false) return { id: as.id, name: as.name, time: as.time, apart: as.apart, sure, ...(two !== true && { twice: true }) }
+    if (known !== false || (hit && g.answer === 'same')) return { id: as.id, name: as.name, time: as.time, apart: as.apart, sure, ...(two !== true && { twice: true }) }
   }
   return two === true ? null : { id: '', name, time: '', apart: 0, sure: two === false }
 }
