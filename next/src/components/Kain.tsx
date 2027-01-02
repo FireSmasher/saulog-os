@@ -169,7 +169,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   const [now, setNow] = useState(() => new Date())
   const [sheet, setSheet] = useState<Sheet>(null)
   const [afterSheet, setAfterSheet] = useState<Sheet>(null)
-  const [capture, setCapture] = useState<{ mode: CaptureMode; file?: File; snap?: Snap } | null>(() => {
+  const [capture, setCapture] = useState<{ mode: CaptureMode; snap?: Snap } | null>(() => {
     // Dev only: ?demo&capture=voice opens the capture screen for screenshots.
     const m = import.meta.env.DEV ? new URLSearchParams(location.search).get('capture') : null
     return m ? { mode: m as CaptureMode } : null
@@ -329,11 +329,11 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   }
 
   // Logs or drops one photo. false: it did not reach the server and stays. null: another phone was
-  // first, and its answer counts. `byHand`: he tapped or typed it, so then he is told.
-  async function settle(s: Snap, rows: DraftRow[] | null, byHand = false): Promise<FoodLog[] | false | null> {
+  // first, and its answer counts. `byHand`: he tapped it, so then he is told. `typed`: he also saw the weights.
+  async function settle(s: Snap, rows: DraftRow[] | null, byHand = false, typed = false): Promise<FoodLog[] | false | null> {
     settled.current.add(s.id)
     try {
-      const { rows: saved, by } = rows ? await api.snaps.yes({ ...s, rows }, byHand) : { rows: [], by: (await api.snaps.no(s)) ? 'here' : 'elsewhere' }
+      const { rows: saved, by } = rows ? await api.snaps.yes({ ...s, rows }, typed) : { rows: [], by: (await api.snaps.no(s)) ? 'here' : 'elsewhere' }
       setSnaps((l) => l.filter((x) => x.id !== s.id))
       if (by !== 'here') {
         if (byHand) onToast(by === 'gone' ? 'You removed this one on another phone, so it is not logged.' : 'Already logged on another phone. That one counts.')
@@ -428,7 +428,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   async function saveOpen(o: Open, items: PlateItem[], removed: string[]): Promise<() => void> {
     if (o.snap) {
       const out = outOf(o.snap)
-      const ok = await settle(o.snap, items.map((i) => toRow(i, o.date, o.time)), true)
+      const ok = await settle(o.snap, items.map((i) => toRow(i, o.date, o.time)), true, true)
       if (ok === false) throw new Error('not saved')
       if (ok) leftOut(o.snap, out)
       return () => {
@@ -1288,7 +1288,6 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
         <Capture
           mode={capture.mode}
           backdrop={kept[0]?.photo}
-          initialFile={capture.file}
           onSnap={snap}
           snap={capture.snap}
           history={data.history}
@@ -1297,7 +1296,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
           saveRows={
             capture.snap
               ? async (items) => {
-                  const rows = await settle(capture.snap!, items.map((i) => toRow(i, capture.snap!.date, capture.snap!.time)), true)
+                  const rows = await settle(capture.snap!, items.map((i) => toRow(i, capture.snap!.date, capture.snap!.time)), true, true)
                   if (rows === false) throw new Error('not saved')
                   return rows ?? []
                 }

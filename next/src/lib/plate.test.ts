@@ -9,6 +9,7 @@ import { itemFromRow, part, remembered, rowsFromSnap,
   itemFromSaid,
   itemNumbers,
   parseSpoken,
+  retype,
   plateTotals,
   search,
   ownFood,
@@ -78,6 +79,27 @@ test('a food that is in no list: his numbers, or an estimate that says so', () =
   const same = { kcal: '303.6', protein: '11.9', carb: '42.3', fat: '10.6' }
   assert.match(toRow(itemFromFood(ownFood(guess.name, same, guess)!, 70, 'search'), '2027-01-02', '12:00').notes, /AI estimate/)
   assert.equal(ownFood(guess.name, { ...same, kcal: '250' }, guess)?.guess, undefined)
+})
+
+test('typing more leaves the foods he corrected alone', () => {
+  const read = (t: string) => parseSpoken(t).map((s) => itemFromSaid(lib, s))
+  const names = (l: { name: string; grams: number }[]) => l.map((i) => `${i.name} ${i.grams}`)
+  // He picked another food twice and set the weight by hand.
+  const [a, b] = read('200 g adobo, 60 g oats')
+  const plate = [{ ...a, name: 'Pork adobo', unmatched: false, grams: 350 }, b]
+  const more = retype(plate, [], read('200 g adobo, 60 g oats, 300 ml milk'))
+  assert.deepEqual(names(more.items).slice(0, 2), ['Pork adobo 350', names([b])[0]])
+  assert.equal(more.items.length, 3)
+  assert.equal(more.items[0].key, a.key) // an estimate on its way still finds it
+  // Another weight in the text counts, the food stays.
+  assert.equal(names(retype(plate, [], read('250 g adobo')).items)[0], 'Pork adobo 250')
+  // Taken off stays off, until the words themselves are gone.
+  const off = retype([plate[0]], [b.said!], read('200 g adobo, 60 g oats'))
+  assert.deepEqual([off.items.length, off.gone], [1, [b.said]])
+  assert.deepEqual(retype([plate[0]], off.gone, read('200 g adobo')).gone, [])
+  // The same food twice stays two, each with its own fix.
+  const [x, y] = read('100 g oats, 100 g oats')
+  assert.deepEqual(names(retype([x, { ...y, grams: 90 }], [], read('100 g oats, 100 g oats')).items).map((n) => n.slice(-3).trim()), ['100', '90'])
 })
 
 test('barcode variants and lookup', () => {

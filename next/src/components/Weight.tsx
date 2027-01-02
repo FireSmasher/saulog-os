@@ -63,13 +63,14 @@ export function Weight({ api, onToast }: { api: WeightApi; onToast: (t: string) 
       weightSent(api.uid, w)
       onToast(`${value} kg saved${w.time ? ` at ${w.time}` : ''}`)
       void sync()
-    } catch {
+    } catch (e) {
+      const refused = !!(e as { code?: unknown } | null)?.code
       if (!kept) {
         setKg(String(value))
         setOpen(true)
-        return onToast('Not saved: no internet, and this phone is full. Try again.')
+        return onToast(refused ? 'Not saved: the server did not take it. Try again.' : 'Not saved: no internet, and this phone is full. Try again.')
       }
-      onToast(`Weight kept on this phone · ${value} kg. It goes up when you are online.`)
+      onToast(`Weight kept on this phone · ${value} kg. ${refused ? 'The server did not take it, the app keeps trying.' : 'It goes up when you are online.'}`)
     }
   }
 

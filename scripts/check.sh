@@ -24,8 +24,9 @@ backup=~/Library/Scripts/edwin-launchd/saulog_os_backup.py
 
 mac=~/Library/Application\ Support/saulog-food
 for f in food-worker.mjs food-photos.mjs; do same "$f on this Mac" "$(sum "scripts/$f")" "$(sum "$mac/$f")"; done
+key=$(grep -o 'sb_publishable_[A-Za-z0-9_-]*' next/src/lib/supabase.ts | head -1) # public, the app sends it too
 same "food-parse on the server" \
   "$(sed -n 's/.*VERSION = "\([0-9a-f]*\)".*/\1/p' supabase/functions/food-parse/bundled.ts)" \
-  "$(curl -s -m 20 -o /dev/null -D - https://dmyelqbeifdirjpqvhsl.supabase.co/functions/v1/food-parse | tr -d '\r' | sed -n 's/^x-version: //p')"
+  "$(curl -s -m 20 -o /dev/null -D - -H "apikey: $key" https://dmyelqbeifdirjpqvhsl.supabase.co/functions/v1/food-parse | tr -d '\r' | sed -n 's/^x-version: //p')"
 same "the app" "$(main_js < next/dist/index.html)" "$(curl -s -m 20 https://firesmasher.github.io/saulog-os/next/ | main_js)"
 exit $bad

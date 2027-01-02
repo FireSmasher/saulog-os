@@ -29,6 +29,8 @@ export type PlateItem = {
   unmatched?: boolean // no nutrition at all yet: he has to pick a food
   read?: string // what the photo reader first said, "Chicken 150": his fix is learned from this
   at?: [number, number] // where it is on the photo, percent from the left and the top
+  said?: string // the words it came from, "rice|200", see retype
+  fixed?: boolean // he changed the food or the weight by hand: a photo read later leaves it
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10
@@ -241,11 +243,37 @@ export function itemFromFood(food: Food, grams: number, source: Source, gramsGue
 
 export function itemFromSaid(foods: Food[], s: Said): PlateItem {
   const f = bestMatch(foods, s.name)
-  if (f) return itemFromFood(f, s.grams, 'said', s.gramsGuess)
+  const said = `${norm(s.name)}|${s.gramsGuess ? '' : s.grams}`
+  if (f) return { ...itemFromFood(f, s.grams, 'said', s.gramsGuess), said }
   return {
-    key: newKey(), name: s.name, grams: s.grams, per100: { kcal: 0, protein: 0, carb: 0, fat: 0 },
+    said, key: newKey(), name: s.name, grams: s.grams, per100: { kcal: 0, protein: 0, carb: 0, fat: 0 },
     source: 'said', gramsGuess: s.gramsGuess, nutritionGuess: false, unmatched: true,
   }
+}
+
+// He changed the text. What was on the plate for the same words stays as he left it: the food, the
+// weight, and off it when he took it off (`gone`). Another weight in the text counts for that food.
+export function retype(plate: PlateItem[], gone: string[], fresh: PlateItem[]): { items: PlateItem[]; gone: string[] } {
+  const old = plate.filter((i) => i.said)
+  const off = [...gone]
+  const still: string[] = []
+  const left = fresh.filter((n) => {
+    const at = off.indexOf(n.said!)
+    if (at >= 0) still.push(...off.splice(at, 1))
+    return at < 0
+  })
+  const take = (match: (o: PlateItem) => boolean) => {
+    const at = old.findIndex(match)
+    return at < 0 ? undefined : old.splice(at, 1)[0]
+  }
+  const same = left.map((n) => take((o) => o.said === n.said)) // first, so no other line takes it
+  const word = (i: PlateItem) => i.said!.split('|')[0]
+  const items = left.map((n, at) => {
+    if (same[at]) return same[at]
+    const o = take((x) => word(x) === word(n))
+    return o ? { ...o, said: n.said, ...(!n.gramsGuess && { grams: n.grams, gramsGuess: false }) } : n
+  })
+  return { items, gone: still }
 }
 
 // One food read by the AI. A match in his foods wins over the AI's estimate. `strict` is for

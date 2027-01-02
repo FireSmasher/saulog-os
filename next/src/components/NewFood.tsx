@@ -48,7 +48,7 @@ function NewFood({ name, onUse }: { name: string; onUse: (food: Food) => void })
           {status}
         </p>
       )}
-      <p className="muted">Or copy it from the packet, per 100 g:</p>
+      <p className="muted">Or copy it from the packet, per 100 g. Left empty counts as 0.</p>
       <div className="new-numbers">
         {NUMBERS.map(([k, label]) => (
           <label key={k} className="field">

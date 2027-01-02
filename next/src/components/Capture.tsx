@@ -11,8 +11,8 @@ import {
   itemFromRow,
   itemFromSaid,
   itemNumbers,
-  norm,
   parseSpoken,
+  retype,
   plateTotals,
   search,
   type Food,
@@ -25,7 +25,6 @@ export type CaptureMode = 'photo' | 'voice' | 'scan' | 'search' | 'plate'
 
 type Props = {
   mode: CaptureMode
-  initialFile?: File
   snap?: Snap // a photo meal he is correcting: keeps its own time
   backdrop?: string // his newest meal photo, behind Take a photo
   onSnap: (file: File) => void // a photo on its own: send it and close
@@ -110,7 +109,7 @@ function Grams({ value, onChange }: { value: number; onChange: (g: number) => vo
   )
 }
 
-export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, usual, onUsual, onClose, onLogged, saveRows }: Props) {
+export function Capture({ mode, snap, backdrop, onSnap, history, usual, onUsual, onClose, onLogged, saveRows }: Props) {
   const [library, setLibrary] = useState<Food[]>([])
   const mine = useMemo(() => foodsFromHistory(history), [history])
   const foods = useMemo(() => [...mine, ...library], [mine, library])
@@ -134,7 +133,10 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
   const recRef = useRef<Recognition | null>(null)
   const heardRef = useRef('')
   const drafted = useRef('') // the text the plate was made from
-  const his = useRef(new Map<string, Food>()) // what a said food turned out to be, by the name it had
+  const now = useRef(items) // the newest plate, for work that waited on something
+  now.current = items
+  const gone = useRef<string[]>([]) // said foods he took off
+  const asked = useRef(new Set<string>()) // foods his Mac is looking up
 
   useEffect(() => {
     let live = true
@@ -150,14 +152,13 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
   useEffect(() => {
     if (started.current) return
     started.current = true
-    if (initialFile) void onPhoto(initialFile)
     const devSaid = import.meta.env.DEV ? new URLSearchParams(location.search).get('said') : null
     if (devSaid) {
       setTranscript(devSaid)
       void draft(devSaid, null)
     }
     if (mode === 'search') searchRef.current?.focus()
-  }, [mode, initialFile]) // eslint-disable-line
+  }, [mode]) // eslint-disable-line
 
   useEffect(() => {
     if (!photo) return
@@ -166,48 +167,50 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
 
   const update = (key: string, patch: Partial<PlateItem>) =>
     setItems((list) => list.map((i) => (i.key === key ? { ...i, ...patch } : i)))
-  const remove = (key: string) => setItems((list) => list.filter((i) => i.key !== key))
+  function remove({ key, said }: PlateItem) {
+    if (said) gone.current.push(said)
+    setItems((list) => list.filter((i) => i.key !== key))
+  }
 
   // Said foods go on the plate at once from his library; his Mac is asked only when there is a
   // photo (it reads the whole meal) or a food in no list (it estimates that one food).
   async function draft(nextTranscript: string, nextPhoto: Photo | null) {
     drafted.current = nextTranscript
     const all = [...mine, ...(await loadLibrary())]
-    const said = parseSpoken(nextTranscript).map((s) => {
-      const item = itemFromSaid(all, s)
-      const f = his.current.get(norm(item.name))
-      return f ? itemFromFood(f, (s.gramsGuess && f.guess && f.lastGrams) || s.grams, 'said', s.gramsGuess) : item
-    })
-    const kept = items.filter((i) => i.source === 'barcode' || i.source === 'search' || i.source === 'typed')
+    const { items: said, gone: still } = retype(now.current, gone.current, parseSpoken(nextTranscript).map((s) => itemFromSaid(all, s)))
+    gone.current = still
+    const kept = now.current.filter((i) => !i.said && (i.fixed || i.source === 'barcode' || i.source === 'search' || i.source === 'typed'))
     setItems([...kept, ...said])
-    if (!nextPhoto) return lookUp(said.filter((i) => i.unmatched))
+    if (!nextPhoto) return lookUp(said.filter((i) => i.unmatched && !asked.current.has(i.key)))
     setBusy(true)
     setStatus('Reading your photo')
-    const res = await askAi(all, nextPhoto, nextTranscript, kept.map((i) => `${i.name} ${i.grams} g`))
+    const res = await askAi(all, nextPhoto, nextTranscript, [...kept, ...said.filter((i) => i.fixed)].map((i) => `${i.name} ${i.grams} g`))
     setBusy(false)
     if ('error' in res) {
       return setStatus(`${whyNot(res.error)} Say or type the foods and grams.`)
     }
     setStatus(res.items.length ? '' : 'No food found. Say or type it.')
     // Keep what he matched by hand; the AI replaces the rest of the draft.
-    setItems((list) => [...list.filter((i) => i.source !== 'said' && i.source !== 'photo'), ...res.items])
+    setItems((list) => [...list.filter((i) => i.fixed || (i.source !== 'said' && i.source !== 'photo')), ...res.items])
   }
 
   // One after the other: his Mac reads one at a time. What he fixed or removed meanwhile stays.
   async function lookUp(unknown: PlateItem[]) {
-    if (!unknown.length) return setStatus('')
+    if (!unknown.length) return asked.current.size ? undefined : setStatus('')
+    for (const u of unknown) asked.current.add(u.key)
     setBusy(true)
     setStatus('Looking up foods')
     let error = ''
     for (const u of unknown) {
       const f = await estimate(u.name)
+      asked.current.delete(u.key)
       if ('error' in f) {
         error = f.error
         continue
       }
-      his.current.set(norm(u.name), f)
-      setItems((list) => list.map((i) => (i.key === u.key && i.unmatched ? { ...itemFromFood(f, i.gramsGuess ? f.lastGrams! : i.grams, 'said', i.gramsGuess), key: i.key } : i)))
+      setItems((list) => list.map((i) => (i.key === u.key && i.unmatched ? { ...itemFromFood(f, i.gramsGuess ? f.lastGrams! : i.grams, 'said', i.gramsGuess), key: i.key, said: i.said } : i)))
     }
+    if (asked.current.size) return // a later one is still at it
     setBusy(false)
     setStatus(error && 'Could not look up every food. Tap its name to fill it in.')
   }
@@ -292,14 +295,13 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
 
   function pick(f: Food) {
     if (replacing) {
-      const was = items.find((i) => i.key === replacing)
-      if (was) his.current.set(norm(was.name), f)
       update(replacing, {
         name: f.name,
         per100: { kcal: f.kcal, protein: f.protein, carb: f.carb, fat: f.fat },
         unmatched: false,
         nutritionGuess: !!f.guess,
-        ...(f.barcode ? { barcode: f.barcode } : {}),
+        barcode: f.barcode || undefined,
+        fixed: true,
       })
       setReplacing(null)
     } else {
@@ -353,8 +355,8 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
                   {i.unmatched ? 'Tap the name to pick it' : `${fmt(n.kcal)} kcal, ${fmt(n.protein)} g protein`}
                 </span>
               </div>
-              <Grams value={i.grams} onChange={(g) => update(i.key, { grams: g, gramsGuess: false })} />
-              <button className="plate-x" aria-label={`Remove ${i.name}`} onClick={() => remove(i.key)}>
+              <Grams value={i.grams} onChange={(g) => update(i.key, { grams: g, gramsGuess: false, fixed: true })} />
+              <button className="plate-x" aria-label={`Remove ${i.name}`} onClick={() => remove(i)}>
                 <CloseIcon />
               </button>
             </div>
