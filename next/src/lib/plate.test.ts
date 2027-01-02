@@ -10,6 +10,7 @@ import { itemFromRow, part, remembered, rowsFromSnap,
   itemNumbers,
   parseSpoken,
   retype,
+  addRead,
   plateTotals,
   search,
   ownFood,
@@ -100,6 +101,27 @@ test('typing more leaves the foods he corrected alone', () => {
   // The same food twice stays two, each with its own fix.
   const [x, y] = read('100 g oats, 100 g oats')
   assert.deepEqual(names(retype([x, { ...y, grams: 90 }], [], read('100 g oats, 100 g oats')).items).map((n) => n.slice(-3).trim()), ['100', '90'])
+})
+
+test('the photo adds to what he typed, it never doubles or undoes his own fix', () => {
+  const typed = (t: string) => parseSpoken(t).map((s) => itemFromSaid(lib, s))
+  const read = (name: string, grams: number) => itemFromAi(lib, { name, grams, grams_said: false, kcal_100g: 130, protein_100g: 3, carb_100g: 28, fat_100g: 0.3, seen_in_photo: true })
+  const names = (l: { name: string; grams: number }[]) => l.map((i) => `${i.name} ${i.grams}`)
+  const [rice] = typed('200 g taro cake')
+  const his = { ...rice, unmatched: false, name: 'Other cake', grams: 250, fixed: true }
+  // He fixed it while the Mac was still reading.
+  assert.deepEqual(names(addRead([his], [read('Taro cake', 200), read('Kimchi', 50)]).items), ['Other cake 250', 'Kimchi 50'])
+  // He fixes it after the reading and types more: the same words are still that food.
+  const [seen] = addRead([rice], [read('Taro cake', 180)]).items
+  const after = { ...seen, grams: 250, fixed: true }
+  assert.deepEqual(names(retype([after], [], typed('200 g taro cake, 50 g durian')).items), ['Taro cake 250', 'durian 50'])
+  // The photo calls it something else: it stands for his words, they do not come back as a second food.
+  const other = addRead([rice], [read('Yam pie', 180)])
+  assert.deepEqual([names(other.items), names(other.covered)], [['Yam pie 180'], ['taro cake 200']])
+  // The same food twice, one of them fixed: the other one stays.
+  const [a, b] = typed('200 g taro cake, 90 g taro cake')
+  assert.deepEqual(names(addRead([{ ...a, fixed: true }, b], []).items), ['taro cake 200', 'taro cake 90'])
+  assert.equal(addRead([{ ...rice, source: 'search', said: undefined }], []).items.length, 1)
 })
 
 test('barcode variants and lookup', () => {

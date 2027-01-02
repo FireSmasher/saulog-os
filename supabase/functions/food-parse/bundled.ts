@@ -155,6 +155,7 @@ function itemFromAi(foods, a, strict = false) {
 	return {
 		key: newKey(),
 		name: food ? food.name : a.name,
+		from: [norm(a.name), norm(food?.name ?? a.name)],
 		grams: Math.round(a.grams),
 		per100: food ? {
 			kcal: food.kcal,
@@ -267,7 +268,7 @@ const CORS = {
 	"Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 	"Access-Control-Allow-Methods": "POST, OPTIONS"
 };
-const VERSION = "44f08aa189af";
+const VERSION = "eb73a3c9d967";
 function json(body, status = 200) {
 	return new Response(JSON.stringify(body), {
 		status,

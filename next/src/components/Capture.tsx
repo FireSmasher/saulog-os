@@ -13,6 +13,8 @@ import {
   itemNumbers,
   parseSpoken,
   retype,
+  addRead,
+  byHand,
   plateTotals,
   search,
   type Food,
@@ -135,7 +137,7 @@ export function Capture({ mode, snap, backdrop, onSnap, history, usual, onUsual,
   const drafted = useRef('') // the text the plate was made from
   const now = useRef(items) // the newest plate, for work that waited on something
   now.current = items
-  const gone = useRef<string[]>([]) // said foods he took off
+  const gone = useRef<string[]>([]) // said foods he took off, or that the photo calls something else
   const asked = useRef(new Set<string>()) // foods his Mac is looking up
 
   useEffect(() => {
@@ -179,19 +181,21 @@ export function Capture({ mode, snap, backdrop, onSnap, history, usual, onUsual,
     const all = [...mine, ...(await loadLibrary())]
     const { items: said, gone: still } = retype(now.current, gone.current, parseSpoken(nextTranscript).map((s) => itemFromSaid(all, s)))
     gone.current = still
-    const kept = now.current.filter((i) => !i.said && (i.fixed || i.source === 'barcode' || i.source === 'search' || i.source === 'typed'))
+    const kept = now.current.filter((i) => !i.said)
     setItems([...kept, ...said])
     if (!nextPhoto) return lookUp(said.filter((i) => i.unmatched && !asked.current.has(i.key)))
     setBusy(true)
     setStatus('Reading your photo')
-    const res = await askAi(all, nextPhoto, nextTranscript, [...kept, ...said.filter((i) => i.fixed)].map((i) => `${i.name} ${i.grams} g`))
+    const res = await askAi(all, nextPhoto, nextTranscript, [...kept, ...said].filter(byHand).map((i) => `${i.name} ${i.grams} g`))
     setBusy(false)
     if ('error' in res) {
       return setStatus(`${whyNot(res.error)} Say or type the foods and grams.`)
     }
-    setStatus(res.items.length ? '' : 'No food found. Say or type it.')
-    // Keep what he matched by hand; the AI replaces the rest of the draft.
-    setItems((list) => [...list.filter((i) => i.fixed || (i.source !== 'said' && i.source !== 'photo')), ...res.items])
+    if (!res.items.length) return setStatus('No food found. Say or type it.')
+    const { items: next, covered } = addRead(now.current, res.items)
+    setStatus(covered.length ? `The photo took the place of ${covered.map((i) => i.name).join(', ')}. Missing? Search it below.` : '')
+    gone.current.push(...covered.map((i) => i.said!))
+    setItems(next)
   }
 
   // One after the other: his Mac reads one at a time. What he fixed or removed meanwhile stays.

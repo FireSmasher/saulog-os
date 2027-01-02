@@ -30,6 +30,7 @@ export type PlateItem = {
   read?: string // what the photo reader first said, "Chicken 150": his fix is learned from this
   at?: [number, number] // where it is on the photo, percent from the left and the top
   said?: string // the words it came from, "rice|200", see retype
+  from?: string[] // the names it was typed or read by, see addRead
   fixed?: boolean // he changed the food or the weight by hand: a photo read later leaves it
 }
 
@@ -244,9 +245,9 @@ export function itemFromFood(food: Food, grams: number, source: Source, gramsGue
 export function itemFromSaid(foods: Food[], s: Said): PlateItem {
   const f = bestMatch(foods, s.name)
   const said = `${norm(s.name)}|${s.gramsGuess ? '' : s.grams}`
-  if (f) return { ...itemFromFood(f, s.grams, 'said', s.gramsGuess), said }
+  if (f) return { ...itemFromFood(f, s.grams, 'said', s.gramsGuess), said, from: [norm(s.name), norm(f.name)] }
   return {
-    said, key: newKey(), name: s.name, grams: s.grams, per100: { kcal: 0, protein: 0, carb: 0, fat: 0 },
+    said, from: [norm(s.name)], key: newKey(), name: s.name, grams: s.grams, per100: { kcal: 0, protein: 0, carb: 0, fat: 0 },
     source: 'said', gramsGuess: s.gramsGuess, nutritionGuess: false, unmatched: true,
   }
 }
@@ -276,6 +277,27 @@ export function retype(plate: PlateItem[], gone: string[], fresh: PlateItem[]): 
   return { items, gone: still }
 }
 
+export const byHand = (i: PlateItem) => i.fixed || (i.source !== 'said' && i.source !== 'photo')
+
+// The Mac has read the photo. What he did by hand stays, and that food does not come a second time.
+// The rest of what he typed makes way for the reading. `covered`: typed foods the reading
+// does not name. It may call them something else, so they do not come back by themselves: tell him.
+export function addRead(plate: PlateItem[], read: PlateItem[]): { items: PlateItem[]; covered: PlateItem[] } {
+  const names = (i: PlateItem) => i.from ?? [norm(i.name)]
+  const like = (a: PlateItem) => (b: PlateItem) => names(a).some((n) => names(b).includes(n))
+  const his = plate.filter(byHand)
+  const left = [...his]
+  const typed = plate.filter((i) => i.said && !byHand(i))
+  const fresh = read.flatMap((r) => {
+    const mine = left.findIndex(like(r))
+    if (mine >= 0) return left.splice(mine, 1), []
+    const at = typed.findIndex(like(r))
+    return at < 0 ? [r] : [{ ...r, said: typed.splice(at, 1)[0].said }]
+  })
+  const twin = (i: PlateItem) => his.some(like(i)) // the same food twice, he fixed one
+  return { items: [...his, ...typed.filter(twin), ...fresh], covered: typed.filter((i) => !twin(i)) }
+}
+
 // One food read by the AI. A match in his foods wins over the AI's estimate. `strict` is for
 // meals logged without him looking: then his own food must also be close in calories.
 export type AiItem = {
@@ -300,6 +322,7 @@ export function itemFromAi(foods: Food[], a: AiItem, strict = false): PlateItem 
   return {
     key: newKey(),
     name: food ? food.name : a.name,
+    from: [norm(a.name), norm(food?.name ?? a.name)],
     grams: Math.round(a.grams),
     per100: food
       ? { kcal: food.kcal, protein: food.protein, carb: food.carb, fat: food.fat }
