@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import '../styles/capture.css'
 import { FileInput } from './FileInput'
+import { NotListed } from './NewFood'
 import { SaveLabel, tickTime, type Saving } from './Moves'
 import { localDate, localTime, fmt, gramsLabel, habits, SLOTS, slotOf, type FoodLog, type Usual } from '../lib/day'
 import {
@@ -10,13 +11,14 @@ import {
   itemFromRow,
   itemFromSaid,
   itemNumbers,
+  norm,
   parseSpoken,
   plateTotals,
   search,
   type Food,
   type PlateItem,
 } from '../lib/plate'
-import { askAi, loadLibrary, lookupBarcodeLive, preparePhoto, type Photo, type SaveMeal, type Snap } from '../lib/capture'
+import { askAi, estimate, loadLibrary, lookupBarcodeLive, preparePhoto, whyNot, type Photo, type SaveMeal, type Snap } from '../lib/capture'
 import { BarcodeIcon, CameraIcon, CloseIcon, MicIcon, SearchIcon, TypeIcon } from './Icons'
 
 export type CaptureMode = 'photo' | 'voice' | 'scan' | 'search' | 'plate'
@@ -131,6 +133,8 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
   const searchRef = useRef<HTMLInputElement>(null)
   const recRef = useRef<Recognition | null>(null)
   const heardRef = useRef('')
+  const drafted = useRef('') // the text the plate was made from
+  const his = useRef(new Map<string, Food>()) // what a said food turned out to be, by the name it had
 
   useEffect(() => {
     let live = true
@@ -164,33 +168,48 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
     setItems((list) => list.map((i) => (i.key === key ? { ...i, ...patch } : i)))
   const remove = (key: string) => setItems((list) => list.filter((i) => i.key !== key))
 
-  // Said foods go on the plate at once from his library; the AI is asked only when there
-  // is a photo or a food it could not match.
+  // Said foods go on the plate at once from his library; his Mac is asked only when there is a
+  // photo (it reads the whole meal) or a food in no list (it estimates that one food).
   async function draft(nextTranscript: string, nextPhoto: Photo | null) {
+    drafted.current = nextTranscript
     const all = [...mine, ...(await loadLibrary())]
-    const said = parseSpoken(nextTranscript).map((s) => itemFromSaid(all, s))
+    const said = parseSpoken(nextTranscript).map((s) => {
+      const item = itemFromSaid(all, s)
+      const f = his.current.get(norm(item.name))
+      return f ? itemFromFood(f, (s.gramsGuess && f.guess && f.lastGrams) || s.grams, 'said', s.gramsGuess) : item
+    })
     const kept = items.filter((i) => i.source === 'barcode' || i.source === 'search' || i.source === 'typed')
     setItems([...kept, ...said])
-    const needAi = nextPhoto !== null || said.some((i) => i.unmatched)
-    if (!needAi) return
+    if (!nextPhoto) return lookUp(said.filter((i) => i.unmatched))
     setBusy(true)
-    setStatus(nextPhoto ? 'Reading your photo' : 'Looking up foods')
+    setStatus('Reading your photo')
     const res = await askAi(all, nextPhoto, nextTranscript, kept.map((i) => `${i.name} ${i.grams} g`))
     setBusy(false)
     if ('error' in res) {
-      const off = res.error === 'no_key' || res.error === 'unreachable'
-      setStatus(
-        res.error === 'mac_off'
-          ? 'Your Mac is off or busy, and it reads the photos. Say or type the foods and grams.'
-          : off
-          ? 'Photo reading is not switched on yet. Say or type the foods and grams.'
-          : 'Could not read that. Say or type the foods and grams.',
-      )
-      return
+      return setStatus(`${whyNot(res.error)} Say or type the foods and grams.`)
     }
     setStatus(res.items.length ? '' : 'No food found. Say or type it.')
     // Keep what he matched by hand; the AI replaces the rest of the draft.
     setItems((list) => [...list.filter((i) => i.source !== 'said' && i.source !== 'photo'), ...res.items])
+  }
+
+  // One after the other: his Mac reads one at a time. What he fixed or removed meanwhile stays.
+  async function lookUp(unknown: PlateItem[]) {
+    if (!unknown.length) return setStatus('')
+    setBusy(true)
+    setStatus('Looking up foods')
+    let error = ''
+    for (const u of unknown) {
+      const f = await estimate(u.name)
+      if ('error' in f) {
+        error = f.error
+        continue
+      }
+      his.current.set(norm(u.name), f)
+      setItems((list) => list.map((i) => (i.key === u.key && i.unmatched ? { ...itemFromFood(f, i.gramsGuess ? f.lastGrams! : i.grams, 'said', i.gramsGuess), key: i.key } : i)))
+    }
+    setBusy(false)
+    setStatus(error && 'Could not look up every food. Tap its name to fill it in.')
   }
 
   async function onPhoto(file: File | undefined) {
@@ -273,16 +292,18 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
 
   function pick(f: Food) {
     if (replacing) {
+      const was = items.find((i) => i.key === replacing)
+      if (was) his.current.set(norm(was.name), f)
       update(replacing, {
         name: f.name,
         per100: { kcal: f.kcal, protein: f.protein, carb: f.carb, fat: f.fat },
         unmatched: false,
-        nutritionGuess: false,
+        nutritionGuess: !!f.guess,
         ...(f.barcode ? { barcode: f.barcode } : {}),
       })
       setReplacing(null)
     } else {
-      setItems((list) => [...list, itemFromFood(f, f.lastGrams ?? 100, 'search', !f.lastGrams)])
+      setItems((list) => [...list, itemFromFood(f, f.lastGrams ?? 100, 'search', !f.lastGrams || !!f.guess)])
     }
     setQuery('')
   }
@@ -418,7 +439,7 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
             placeholder="200 g chicken breast, 250 g rice, 1 tbsp oil"
             value={transcript}
             onChange={(e) => setTranscript(e.target.value)}
-            onBlur={() => transcript.trim() && void draft(transcript, photo)}
+            onBlur={() => transcript.trim() && transcript !== drafted.current && void draft(transcript, photo)}
           />
         </label>}
 
@@ -452,6 +473,8 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
             ))}
           </ul>
         )}
+
+        {query.trim().length > 1 && <NotListed key={query.trim()} name={query.trim()} found={results.length > 0} onUse={pick} />}
 
         {!snap && plate}
 

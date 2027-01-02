@@ -9,6 +9,7 @@ import { no, yes, type Logged, type SnapDb } from './snap-answer'
 import {
   barcodeVariants,
   libraryFromRows,
+  foodFromParts,
   itemFromAi,
   type AiItem,
   type DraftRow,
@@ -120,6 +121,17 @@ export async function askAi(foods: Food[], photo: Photo | null, transcript: stri
   }
   const items = ((data as { items?: AiItem[] })?.items ?? []).filter((x) => x && x.name && x.grams > 0).map((a) => itemFromAi(foods, a))
   return { items }
+}
+
+// Why there is no answer, in his words.
+export const whyNot = (error: string) =>
+  error === 'unreachable' ? 'No answer. Check your internet.' : error === 'mac_off' ? 'Your Mac is off or busy.' : 'That did not work.'
+
+// Calories for a food that is in no list, from its name alone.
+export async function estimate(name: string): Promise<Food | { error: string }> {
+  const res = await askAi([], null, name, [])
+  if ('error' in res) return { error: `${whyNot(res.error)} Try again, or type the numbers.` }
+  return foodFromParts(name, res.items) ?? { error: 'No food found. Type the numbers.' }
 }
 
 // ---------- Save ----------

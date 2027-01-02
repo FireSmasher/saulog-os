@@ -4,11 +4,15 @@ import { itemFromRow, part, remembered, rowsFromSnap,
   barcodeVariants,
   findBarcode,
   foodsFromHistory,
+  itemFromAi,
+  itemFromFood,
   itemFromSaid,
   itemNumbers,
   parseSpoken,
   plateTotals,
   search,
+  ownFood,
+  foodFromParts,
   toRow,
   type Food,
 } from './plate.ts'
@@ -53,6 +57,27 @@ test('said items match the library and keep his grams', () => {
   assert.deepEqual(itemNumbers(i), { kcal: 330, protein: 62, carb: 0, fat: 7.2 })
   const u = itemFromSaid(lib, { name: 'zzz unknown', grams: 50, gramsGuess: false })
   assert.equal(u.unmatched, true)
+})
+
+test('a food that is in no list: his numbers, or an estimate that says so', () => {
+  const typed = { kcal: '155', protein: '2,1', carb: '', fat: '3.2' }
+  assert.deepEqual(ownFood(' Halo-halo | big ', typed), { name: 'Halo-halo   big', kcal: 155, protein: 2.1, carb: 0, fat: 3.2 })
+  // Never a silent 0, never an impossible number.
+  for (const bad of [{ kcal: '' }, { kcal: '-5' }, { kcal: '1550' }, { protein: '120' }, { kcal: 'abc' }]) assert.equal(ownFood('Halo-halo', { ...typed, ...bad }), null)
+  assert.equal(ownFood('  ', typed), null)
+  assert.equal(ownFood('Water', { ...typed, kcal: '0' })?.kcal, 0)
+
+  const ai = { grams_said: false, seen_in_photo: false }
+  const parts = [
+    { ...ai, name: 'Pandesal', grams: 50, kcal_100g: 285, protein_100g: 8.5, carb_100g: 58, fat_100g: 3.5 },
+    { ...ai, name: 'Cheese', grams: 20, kcal_100g: 350, protein_100g: 20, carb_100g: 3, fat_100g: 28 },
+  ].map((a) => itemFromAi([], a))
+  const guess = foodFromParts('pandesal with cheese', parts)!
+  assert.deepEqual(guess, { name: 'pandesal with cheese', kcal: 303.6, protein: 11.9, carb: 42.3, fat: 10.6, guess: true, lastGrams: 70 })
+  assert.equal(foodFromParts('asdfgh', []), null)
+  const same = { kcal: '303.6', protein: '11.9', carb: '42.3', fat: '10.6' }
+  assert.match(toRow(itemFromFood(ownFood(guess.name, same, guess)!, 70, 'search'), '2027-01-02', '12:00').notes, /AI estimate/)
+  assert.equal(ownFood(guess.name, { ...same, kcal: '250' }, guess)?.guess, undefined)
 })
 
 test('barcode variants and lookup', () => {

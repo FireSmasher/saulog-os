@@ -1170,3 +1170,19 @@ body:has(.page-foot) .toast {
   user-select: none;
   -webkit-user-select: none;
 }
+
+.new-food {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.new-food .muted {
+  margin: 0;
+}
+
+.new-numbers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}

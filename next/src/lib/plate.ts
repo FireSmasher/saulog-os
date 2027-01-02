@@ -10,6 +10,7 @@ export type Food = Per100 & {
   barcode?: string
   mine?: number // how many days he logged it in the history window (0 = library only)
   lastGrams?: number
+  guess?: boolean // the numbers are an estimate, not from a list or a packet
 }
 
 export type Source = 'said' | 'photo' | 'barcode' | 'search' | 'typed'
@@ -233,7 +234,7 @@ export function itemFromFood(food: Food, grams: number, source: Source, gramsGue
     per100: { kcal: food.kcal, protein: food.protein, carb: food.carb, fat: food.fat },
     source,
     gramsGuess,
-    nutritionGuess: false,
+    nutritionGuess: !!food.guess,
     ...(food.barcode ? { barcode: food.barcode } : {}),
   }
 }
@@ -280,6 +281,29 @@ export function itemFromAi(foods: Food[], a: AiItem, strict = false): PlateItem 
     nutritionGuess: !food,
     ...(food?.barcode ? { barcode: food.barcode } : {}),
   }
+}
+
+// A food that is in no list, under the name he typed. Null while a number is missing or impossible.
+// `guess`: the estimate the numbers started from; once he changes one, they are his.
+export function ownFood(name: string, typed: Record<keyof Per100, string>, guess: Food | null = null): Food | null {
+  const num = (s: string) => (s.trim() ? Number(s.replace(',', '.')) : 0)
+  const per = { kcal: num(typed.kcal), protein: num(typed.protein), carb: num(typed.carb), fat: num(typed.fat) }
+  const ok = (n: number, max: number) => n >= 0 && n <= max
+  const clean = name.trim().replaceAll('|', ' ').slice(0, 120)
+  if (!norm(clean) || !typed.kcal.trim() || !ok(per.kcal, 900) || ![per.protein, per.carb, per.fat].every((n) => ok(n, 100))) return null
+  const same = guess && (Object.keys(per) as (keyof Per100)[]).every((k) => per[k] === guess[k])
+  return { name: clean, ...per, ...(same && { guess: true, lastGrams: guess.lastGrams }) }
+}
+
+// The reader may split one dish into its parts: together they are the food he named.
+export function foodFromParts(name: string, parts: PlateItem[]): Food | null {
+  const grams = parts.reduce((t, i) => t + i.grams, 0)
+  if (!(grams > 0)) return null
+  const t = plateTotals(parts)
+  const per = (n: number) => String(round1((n * 100) / grams))
+  const typed = { kcal: per(t.kcal), protein: per(t.protein), carb: per(t.carb), fat: per(t.fat) }
+  const food = ownFood(name, typed)
+  return food && { ...food, guess: true, lastGrams: Math.round(grams) }
 }
 
 // Rows for a meal nobody checks first. Ids come from the photo id, so a repeat is no double.

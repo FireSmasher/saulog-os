@@ -5,6 +5,7 @@ import { place } from '../lib/labels'
 import { foodsFromHistory, itemFromFood, itemFromRow, itemNumbers, part, plateTotals, search, type DraftRow, type Food, type MealRow, type PlateItem } from '../lib/plate'
 import { askLine } from '../lib/words'
 import { CheckIcon, ChevronRightIcon, CloseIcon, MicIcon, MinusIcon, PlusIcon } from './Icons'
+import { NotListed } from './NewFood'
 import { HoldButton, Ruler, SaveLabel, tickTime, type Saving } from './Moves'
 
 export const shortName = (name: string) => name.split(',')[0]
@@ -71,6 +72,7 @@ export function MealView({ title, photo, rows, pick, draft, history, onSave, onD
   const [saving, setSaving] = useState<Saving>(false)
   const [failed, setFailed] = useState(false)
   const foods = useMemo(() => [...foodsFromHistory(history), ...library], [history, library])
+  const hits = query.trim() ? search(foods, query) : foods.filter((f) => f.mine).sort((a, b) => b.mine! - a.mine!).slice(0, 8)
   const start = useRef(items)
   const changed = items !== start.current
   const guess = items.some((i) => i.gramsGuess)
@@ -104,7 +106,7 @@ export function MealView({ title, photo, rows, pick, draft, history, onSave, onD
       setPicked(item.key)
     } else if (finding) {
       const { kcal, protein, carb, fat } = f
-      update(finding, { name: f.name, per100: { kcal, protein, carb, fat }, barcode: f.barcode, nutritionGuess: false })
+      update(finding, { name: f.name, per100: { kcal, protein, carb, fat }, barcode: f.barcode, nutritionGuess: !!f.guess })
     }
     setFinding(null)
     setQuery('')
@@ -205,7 +207,7 @@ export function MealView({ title, photo, rows, pick, draft, history, onSave, onD
             </div>
             <SayIt onWords={setQuery} />
             <ul className="list">
-              {(query.trim() ? search(foods, query) : foods.filter((f) => f.mine).sort((a, b) => b.mine! - a.mine!).slice(0, 8)).map((f) => (
+              {hits.map((f) => (
                 <li key={f.name + (f.barcode ?? '')}>
                   <button className="list-row" onClick={() => choose(f)}>
                     <b className="list-main">{f.name}</b>
@@ -214,7 +216,7 @@ export function MealView({ title, photo, rows, pick, draft, history, onSave, onD
                 </li>
               ))}
             </ul>
-            {query.trim() && !search(foods, query, 1).length && <p className="muted">Not in the list. Pick the closest food.</p>}
+            {query.trim().length > 1 && <NotListed key={query.trim()} name={query.trim()} found={hits.length > 0} onUse={choose} />}
           </div>
         </div>
       )}
