@@ -244,75 +244,10 @@
   margin: 0 auto;
 }
 
-.milestone-badge {
-  width: 112px;
-  height: 112px;
-  border-radius: 50%;
-  background: var(--reward);
-  color: var(--on-reward);
-  display: grid;
-  place-items: center;
-}
-
-.milestone-badge svg {
-  width: 44px;
-  height: 44px;
-}
-
-.milestone-badge.small {
-  width: 64px;
-  height: 64px;
-}
-
-.milestone-badge.small svg {
-  width: 28px;
-  height: 28px;
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .milestone-badge,
   .done-badge {
     animation: pop var(--mid) var(--spring);
   }
-}
-
-.milestone-title {
-  margin: 8px 0 0;
-  font: 700 44px/1 var(--font);
-  letter-spacing: -0.035em;
-}
-
-.milestone-sub {
-  margin: 0 0 8px;
-  color: var(--ink2);
-  font: var(--t-body);
-}
-
-.milestone-card {
-  align-self: stretch;
-  padding: 16px 0;
-  border-top: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.reward-text {
-  color: var(--reward);
-}
-
-.freeze-note {
-  flex-direction: row;
-  align-items: center;
-  gap: 12px;
-  font: var(--t-label);
-}
-
-.freeze-note svg {
-  width: 22px;
-  height: 22px;
-  color: var(--ink);
-  flex: none;
 }
 
 .milestone-btn {
@@ -320,14 +255,6 @@
   width: 100%;
   max-width: 390px;
   margin: 0 auto;
-}
-
-.freeze-row {
-  align-self: stretch;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 0;
 }
 
 .freeze {
@@ -349,17 +276,6 @@
 .freeze svg {
   width: 18px;
   height: 18px;
-}
-
-.dot-frozen .dot-mark {
-  background: var(--track);
-  border-color: transparent;
-  color: var(--ink);
-}
-
-.dot-frozen .dot-mark svg {
-  width: 12px;
-  height: 12px;
 }
 
 .reminder p {

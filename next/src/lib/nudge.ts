@@ -25,7 +25,6 @@ export type Goal = (typeof GOALS)[number]
 export const HABIT_GOALS = ['breakfast', 'lunch', 'dinner', 'workout', 'walk'] as const
 export type HabitGoal = (typeof HABIT_GOALS)[number]
 export const MEAL_GOALS = ['breakfast', 'lunch', 'dinner'] as const
-export type MealGoal = (typeof MEAL_GOALS)[number]
 
 export const TONES = ['friendly', 'cheeky', 'coach', 'savage'] as const
 export type Tone = (typeof TONES)[number]

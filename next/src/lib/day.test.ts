@@ -11,8 +11,6 @@ import {
   streak,
   usualCards,
   usualFoods,
-  usualMeal,
-  usualNow,
   week,
   type FoodLog,
 } from './day.ts'
@@ -103,12 +101,6 @@ test('usual foods: most-used grams, at least two days, today left out', () => {
   assert.equal(usualFoods(hist, null, '2026-10-31').length, 2)
 })
 
-test('the usual meal is what he has on at least half of the days', () => {
-  const u = [{ name: 'Chicken', count: 5 }, { name: 'Rice', count: 3 }, { name: 'Pizza', count: 2 }] as ReturnType<typeof usualFoods>
-  assert.deepEqual(usualMeal(u, 6).map((x) => x.name), ['Chicken', 'Rice'])
-  assert.deepEqual(usualMeal([], 0), [])
-})
-
 test('meals group by time and keep after-midnight food last', () => {
   const m = meals([log('2026-10-31', '00:30', 'Late'), log('2026-10-31', '08:00', 'A'), log('2026-10-31', '20:00', 'B')])
   assert.deepEqual(m.map((x) => x.label), ['Breakfast', 'Dinner', 'Snack'])
@@ -119,15 +111,6 @@ test('meals group by time and keep after-midnight food last', () => {
 test('percent', () => {
   assert.equal(percent(760, 2000), 38)
   assert.equal(percent(10, 0), 0)
-})
-
-test('the usual at this time of day, once', () => {
-  const h = ['2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28'].flatMap((d) => [log(d, '13:00', 'Rice'), log(d, '16:02', 'Whey shake')])
-  const u = usualNow(h, '2026-12-29', '15:40')!
-  assert.deepEqual([u.label, u.time, u.foods.map((f) => f.name)], ['snack', '16:00', ['Whey shake']])
-  assert.equal(usualNow(h, '2026-12-29', '13:10')!.label, 'lunch')
-  assert.equal(usualNow(h, '2026-12-29', '10:00'), null) // nothing he has around then
-  assert.equal(usualNow([...h, log('2026-12-29', '15:30', 'Cake')], '2026-12-29', '15:40'), null) // already ate
 })
 
 test('two photos within 20 minutes are one meal, later ones are not', () => {

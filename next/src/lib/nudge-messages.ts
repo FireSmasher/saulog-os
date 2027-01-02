@@ -348,4 +348,3 @@ export const POOL: Template[] = [
 // Lines taken out of rotation; kept so old template_ids still resolve in reports.
 export const RETIRED: Template[] = []
 
-export const templateById = (id: string) => POOL.find((t) => t.id === id) ?? RETIRED.find((t) => t.id === id)

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import '../styles/capture.css'
+import { FileInput } from './FileInput'
 import { SaveLabel, tickTime, type Saving } from './Moves'
 import { localDate, localTime, fmt, gramsLabel, habits, SLOTS, slotOf, type FoodLog, type Usual } from '../lib/day'
 import {
@@ -405,19 +406,7 @@ export function Capture({ mode, initialFile, snap, backdrop, onSnap, history, us
             Scan
           </button>
         </div>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0]
-            e.target.value = ''
-            if (file && !items.length && !transcript) onSnap(file)
-            else void onPhoto(file)
-          }}
-        />
+        <FileInput ref={fileRef} camera onFiles={([file]) => (!items.length && !transcript ? onSnap(file) : void onPhoto(file))} />
 
         {(listening || heard) && <p className="heard">{heard || 'Say the foods and the grams'}</p>}
 

@@ -1,4 +1,5 @@
 import { useState, type RefObject } from 'react'
+import { FileInput } from './FileInput'
 import { BuhatIcon, CameraIcon, KainIcon } from './Icons'
 
 export type Tab = 'kain' | 'buhat'
@@ -31,18 +32,7 @@ export function TabBar({ tab, onTab, onPhoto, camera }: Props) {
       >
         <CameraIcon />
       </button>
-      <input
-        ref={camera}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          e.target.value = ''
-          if (file) onPhoto(file)
-        }}
-      />
+      <FileInput ref={camera} camera onFiles={([file]) => onPhoto(file)} />
       <button className="tab" aria-current={tab === 'buhat' ? 'page' : undefined} onClick={() => onTab('buhat')}>
         <BuhatIcon />
         Gym

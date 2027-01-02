@@ -1,32 +1,25 @@
 // Network side of Buhat: every strength row he has (old app and new), and the calls
 // the set queue saves with. One row per exercise per day, `sets` = [{weight, reps}], same
 // shape the old app writes (plus `at` and `id`, which the old app ignores).
+import { allPages } from './all-pages'
 import { myId, supabase } from './supabase'
 import { musclesFor, type WorkoutRow } from './buhat'
 import { mergeSession, type SessionRow } from './session-sync'
 import { toRow, type SetDb } from './set-queue'
 
-const PAGE = 1000
-
 export async function loadWorkouts(): Promise<WorkoutRow[]> {
-  const out: WorkoutRow[] = []
   const me = await myId()
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
+  const rows = await allPages((from, to) =>
+    supabase
       .from('workout_logs')
       .select('id, date, time, split, exercise, sets')
       .eq('user_id', me)
       .order('date', { ascending: true })
       .order('time', { ascending: true })
       .order('id', { ascending: true })
-      .range(from, from + PAGE - 1)
-    if (error) throw error
-    for (const r of data ?? []) {
-      const w = toRow(r)
-      if (w) out.push(w)
-    }
-    if (!data || data.length < PAGE) return out
-  }
+      .range(from, to),
+  )
+  return rows.map(toRow).filter((w) => w !== null)
 }
 
 const MUSCLE_WORD: Record<string, string> = {

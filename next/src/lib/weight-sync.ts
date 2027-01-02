@@ -1,19 +1,19 @@
 // Network side of the weight card.
 import { supabase } from './supabase'
-import { allWeights, sendWeight, type WeightRow } from './weight'
+import { allPages } from './all-pages'
+import { sendWeight, toWeight, type WeightRow } from './weight'
 
-export function loadWeights(me: string): Promise<WeightRow[]> {
-  return allWeights(async (from, to) => {
-    const { data, error } = await supabase
+export async function loadWeights(me: string): Promise<WeightRow[]> {
+  const rows = await allPages((from, to) =>
+    supabase
       .from('weight_logs')
       .select('*')
       .eq('user_id', me)
       .order('date', { ascending: true })
       .order('id', { ascending: true })
-      .range(from, to)
-    if (error) throw error
-    return data ?? []
-  })
+      .range(from, to),
+  )
+  return rows.map(toWeight)
 }
 
 export async function saveWeight(me: string, w: WeightRow): Promise<void> {

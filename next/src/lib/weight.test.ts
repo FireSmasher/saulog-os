@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { newWeighIn, parseWeight, sendWeight, weightTrend, allWeights } from './weight.ts'
+import { newWeighIn, parseWeight, sendWeight, weightTrend } from './weight.ts'
 
 test('weight: one decimal, comma ok, silly values refused', () => {
   assert.equal(parseWeight('93,26'), 93.3)
@@ -41,11 +41,4 @@ test('a weigh-in is sent whole, one row per day and time', async () => {
   const sent: unknown[] = []
   await sendWeight(async (row, on) => (sent.push(row, on), null), 'me', { date: '2026-12-14', time: '07:00', kg: 93.2, source: null })
   assert.deepEqual(sent, [{ user_id: 'me', date: '2026-12-14', time: '07:00', kg: 93.2, source: 'app' }, 'user_id,date,time'])
-})
-
-test('more than 2,000 weigh-ins: the newest is there (Supabase gives 1,000 rows a time)', async () => {
-  const table = Array.from({ length: 2001 }, (_, i) => ({ date: new Date(Date.UTC(2020, 0, 1 + i)).toISOString().slice(0, 10), time: null, kg: 90, source: null }))
-  const rows = await allWeights(async (from, to) => table.slice(from, Math.min(to + 1, from + 1000)))
-  assert.equal(rows.length, 2001)
-  assert.equal(rows.at(-1)!.date, table.at(-1)!.date)
 })

@@ -310,18 +310,6 @@ button.list-end {
   box-shadow: 0 0 0 3px var(--focus);
 }
 
-.status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--reward);
-  flex: none;
-}
-
-.status-dot.off {
-  background: var(--line);
-}
-
 .row {
   display: flex;
   align-items: center;
@@ -475,13 +463,6 @@ button.list-end {
   height: 17px;
 }
 
-.lead-number {
-  font: 600 72px/1 var(--font);
-  letter-spacing: -0.035em;
-  font-variant-numeric: tabular-nums;
-  margin: 0;
-}
-
 .bar-row {
   display: flex;
   justify-content: space-between;
@@ -517,52 +498,12 @@ button.list-end {
   margin: 0;
 }
 
-.dots {
-  display: flex;
-  gap: 5px;
-  flex: none;
-}
-
 .dot {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 3px;
   width: 20px;
-}
-
-.dot-mark {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  border: 1.5px solid var(--line);
-  display: grid;
-  place-items: center;
-  color: var(--on-reward);
-}
-
-.dot-mark svg {
-  width: 11px;
-  height: 11px;
-}
-
-.dot-letter {
-  font: 500 12px/1.2 var(--font);
-  color: var(--ink2);
-}
-
-.dot-done .dot-mark {
-  background: var(--reward);
-  border-color: var(--reward);
-}
-
-.dot-today .dot-mark {
-  border: 1.5px dashed var(--reward);
-}
-
-.dot.is-today .dot-letter {
-  color: var(--reward);
-  font-weight: 700;
 }
 
 .way {
@@ -1188,9 +1129,6 @@ div.page-top:not(.page-body) {
 @media (prefers-reduced-motion: no-preference) {
   .settle {
     transition: transform var(--mid) var(--spring);
-  }
-  .bar-meals i {
-    transition: width var(--mid) var(--spring);
   }
   .page {
     animation: rise var(--mid) var(--spring);

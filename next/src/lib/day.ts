@@ -227,25 +227,6 @@ export function usualCards(history: FoodLog[], next: SlotId | null, today: strin
   return { slot: next, foods: usualFoods(history, next, today).filter((u) => !had.has(u.key)) }
 }
 
-// The meal he usually has here: the foods he logged on at least half of the days he ate it.
-export function usualMeal(usual: Usual[], days: number): Usual[] {
-  return usual.filter((u) => u.count * 2 >= days)
-}
-
-// "Your usual snack?": the foods he had on at least half of his days within 90 minutes of this
-// time of day, unless he already logged something around now.
-export type UsualNow = { label: string; time: string; foods: Usual[] }
-export function usualNow(history: FoodLog[], today: string, now: string): UsualNow | null {
-  const at = dayOrder(now)
-  const near = history.filter((l) => Math.abs(dayOrder(l.time) - at) <= 90)
-  if (near.some((l) => l.date === today)) return null
-  const days = new Set(history.filter((l) => l.date < today).map((l) => l.date)).size
-  const foods = usualFoods(near, null, today).filter((u) => u.count >= 3 && u.count * 2 >= days)
-  if (!foods.length) return null
-  const time = Math.round(median(near.filter((l) => foods.some((u) => u.key === l.name.trim().toLowerCase())).map((l) => dayOrder(l.time))) / 5) * 5
-  return { label: mealName(hhmm(time)).toLowerCase(), time: hhmm(time), foods }
-}
-
 // ---------- Formatting ----------
 
 export const fmt = (n: number) => Math.round(n).toLocaleString('en-GB')

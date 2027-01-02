@@ -16,14 +16,6 @@ export function isoLocal(d = new Date()): string {
 // HH:MM from a set's own stamp (the time he typed it in, in his zone then), '' when none.
 export const setClock = (s: WSet) => (s.at && /T(\d{2}:\d{2})/.test(s.at) ? s.at.match(/T(\d{2}:\d{2})/)![1] : '')
 
-// Seconds between consecutive stamped sets (rest gaps); null where either side has no time.
-export function restGaps(sets: WSet[]): (number | null)[] {
-  return sets.slice(1).map((s, i) => {
-    const a = sets[i].at ? Date.parse(sets[i].at!) : NaN
-    const b = s.at ? Date.parse(s.at) : NaN
-    return Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) / 1000) : null
-  })
-}
 export type WorkoutRow = { id: string; date: string; time: string; split: string; exercise: string; sets: WSet[] }
 
 export type SplitName = 'Full Body' | 'Upper' | 'Lower' | 'Push' | 'Pull' | 'Legs'
@@ -408,16 +400,4 @@ export function workedToday(exercises: string[]): { main: Set<Muscle>; helper: S
   }
   main.forEach((m) => helper.delete(m))
   return { main, helper }
-}
-
-export function groupWords(main: Set<Muscle>): string {
-  const g: [string, Muscle[]][] = [
-    ['Chest', ['chest']],
-    ['Shoulders', ['deltoids']],
-    ['Back', ['upper-back', 'trapezius', 'lower-back']],
-    ['Arms', ['biceps', 'triceps', 'forearm']],
-    ['Core', ['abs', 'obliques']],
-    ['Legs', ['quadriceps', 'hamstring', 'gluteal', 'adductors', 'calves', 'tibialis']],
-  ]
-  return g.filter(([, ms]) => ms.some((m) => main.has(m))).map(([w]) => w).join(' · ')
 }

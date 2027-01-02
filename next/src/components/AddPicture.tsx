@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { MAX_PICTURES, type Taken } from '../lib/photo-time'
 import { mealName } from '../lib/day'
 import { turned } from '../lib/capture'
+import { FileInput } from './FileInput'
 import { CloseIcon, PlusIcon, TurnIcon } from './Icons'
 
 export type NewMeal = { id: string; files: File[]; at: Taken; ask: boolean } // ask: no time inside the picture
@@ -77,18 +78,7 @@ export function AddPicture({ meal, today, day, more, onSend, onClose, onBad, onP
             </button>
           )}
         </div>
-        <input
-          ref={closeUp}
-          type="file"
-          accept="image/*"
-          multiple
-          hidden
-          onChange={(e) => {
-            const files = [...(e.target.files ?? [])]
-            e.target.value = ''
-            setPics((l) => [...l, ...files.map((file) => ({ file, url: URL.createObjectURL(file), turn: 0 }))].slice(0, MAX_PICTURES))
-          }}
-        />
+        <FileInput ref={closeUp} onFiles={(files) => setPics((l) => [...l, ...files.map((file) => ({ file, url: URL.createObjectURL(file), turn: 0 }))].slice(0, MAX_PICTURES))} />
         {meal.ask && (
           <div className="pic-when">
             <label className="field sheet-field">

@@ -21,6 +21,7 @@ import { gain as gainOf, rewards as rewardsFrom, summarise, type Gain, type Move
 import { calm } from '../lib/gestures'
 import { MOODS, MOOD_LINES, moodOf, pickLine, type Mood } from '../lib/mood'
 import { headline } from '../lib/words'
+import { FileInput } from './FileInput'
 import { JustLogged } from './Rewards'
 import { BigDay, DayMoment, flameClass, StreakPage } from './Streak'
 import { HoldButton, Count, MoodPic, SaveLabel, tickTime, Wheel, type Saving } from './Moves'
@@ -1183,18 +1184,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
           <PictureIcon />
           <b className="list-main">Add pictures from your photos</b>
         </button>
-        <input
-          ref={library}
-          type="file"
-          accept="image/*"
-          multiple
-          hidden
-          onChange={(e) => {
-            const files = [...(e.target.files ?? [])]
-            e.target.value = ''
-            void insert(files)
-          }}
-        />
+        <FileInput ref={library} onFiles={(files) => void insert(files)} />
         <button className="list-row way-in" onClick={() => setMonth(true)}>
           <CalendarIcon />
           <b className="list-main">Other days</b>

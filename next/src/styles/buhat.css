@@ -132,10 +132,6 @@
   color: var(--ink2);
 }
 
-.under-title {
-  margin: -14px 0 0;
-}
-
 .lift-title:focus,
 .header-title:focus {
   outline: none;

@@ -1,5 +1,5 @@
 // Push reminder (phase 6): one a day, at the time he picks, only if nothing is logged yet.
-// The phone subscribes here; the Edge Function push-daily decides and sends.
+// The phone subscribes here; the Edge Function nudge decides and sends.
 // iPhone rule: web push only works from the Home Screen app (iOS 16.4+).
 import { supabase } from './supabase'
 

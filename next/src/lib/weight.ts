@@ -49,14 +49,9 @@ export async function sendWeight(upsert: (row: Record<string, unknown>, onConfli
   if (error) throw error
 }
 
-// Every weigh-in, oldest first. Supabase returns at most 1,000 rows per request.
-const PAGE = 1000
-export async function allWeights(page: (from: number, to: number) => Promise<Record<string, unknown>[]>): Promise<WeightRow[]> {
-  const out: WeightRow[] = []
-  for (let from = 0; ; from += PAGE) {
-    const rows = await page(from, from + PAGE - 1)
-    for (const r of rows)
-      out.push({ date: String(r.date), time: r.time ? String(r.time).slice(0, 5) : '', kg: Number(r.kg), source: r.source ? String(r.source) : null })
-    if (rows.length < PAGE) return out
-  }
-}
+export const toWeight = (r: Record<string, unknown>): WeightRow => ({
+  date: String(r.date),
+  time: r.time ? String(r.time).slice(0, 5) : '',
+  kg: Number(r.kg),
+  source: r.source ? String(r.source) : null,
+})

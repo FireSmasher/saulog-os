@@ -1,3 +1,4 @@
+import { allPages } from './all-pages'
 import { supabase, loadTargets, myId, type Targets } from './supabase'
 import { addDays, localTime, type FoodLog } from './day'
 import { summarise, type DaySummary } from './rewards'
@@ -12,15 +13,13 @@ import type { FoodDb, FoodRow } from './food-queue'
 
 export { COLUMNS, toLog }
 
-const PAGE = 1000 // Supabase returns at most 1,000 rows per request
 export const HISTORY_DAYS = 42 // six weeks for usual foods and usual meal times
 
 // Six weeks of rows, today included.
 async function loadHistory(today: string): Promise<FoodLog[]> {
-  const out: FoodLog[] = []
   const me = await myId()
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
+  const rows = await allPages((from, to) =>
+    supabase
       .from('food_logs')
       .select(COLUMNS)
       .eq('user_id', me)
@@ -29,11 +28,9 @@ async function loadHistory(today: string): Promise<FoodLog[]> {
       .order('date', { ascending: true })
       .order('time', { ascending: true })
       .order('id', { ascending: true })
-      .range(from, from + PAGE - 1)
-    if (error) throw error
-    out.push(...(data ?? []).map(toLog))
-    if (!data || data.length < PAGE) return out
-  }
+      .range(from, to),
+  )
+  return rows.map(toLog)
 }
 
 async function loadAhead(today: string): Promise<FoodLog[]> {
@@ -43,24 +40,20 @@ async function loadAhead(today: string): Promise<FoodLog[]> {
 }
 
 // Every day he ever logged, as a small summary (meals, foods, protein) for the streak
-// and XP. Only three short columns, paged 1,000 rows at a time.
+// and XP. Only three short columns.
 async function loadAllDays(today: string): Promise<DaySummary[]> {
-  const rows: { date: string; time: string; protein: number }[] = []
   const me = await myId()
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
+  const rows = await allPages((from, to) =>
+    supabase
       .from('food_logs')
       .select('date, time, protein')
       .eq('user_id', me)
       .lte('date', today)
       .order('date', { ascending: false })
       .order('id', { ascending: true })
-      .range(from, from + PAGE - 1)
-    if (error) throw error
-    for (const r of data ?? []) rows.push({ date: String(r.date), time: String(r.time).slice(0, 5), protein: Number(r.protein) })
-    if (!data || data.length < PAGE) break
-  }
-  return summarise(rows)
+      .range(from, to),
+  )
+  return summarise(rows.map((r) => ({ date: String(r.date), time: String(r.time).slice(0, 5), protein: Number(r.protein) })))
 }
 
 // Rest or sick days he marked. Table day_marks comes from supabase/next-setup.sql; until it

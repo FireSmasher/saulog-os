@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { LIFTS } from './lifts.ts'
-import { restSeconds, setLabel, bestCount, clockActive, clockPaused, exerciseState, GUIDE, groupWords, isBest, parseTarget, rotationNext, setsLabel, todaySplit, workedToday, workoutDays, type WorkoutRow } from './buhat.ts'
+import { restSeconds, setLabel, bestCount, clockActive, clockPaused, exerciseState, GUIDE, isBest, parseTarget, rotationNext, setsLabel, todaySplit, workedToday, workoutDays, type WorkoutRow } from './buhat.ts'
 
 let n = 0
 const row = (date: string, split: string, exercise: string, sets: [number, number][], time = '18:00'): WorkoutRow => ({
@@ -63,7 +63,6 @@ test('muscles worked and labels', () => {
   const w = workedToday(['Leg Press', 'Cable Fly'])
   assert.ok(w.main.has('quadriceps') && w.main.has('chest'))
   assert.ok(w.helper.has('deltoids') && !w.helper.has('chest'))
-  assert.equal(groupWords(w.main), 'Chest · Legs')
   assert.equal(setsLabel([{ weight: 80, reps: 10 }, { weight: 80, reps: 9 }]), '80 kg × 10, 9')
 })
 
@@ -106,18 +105,12 @@ test('workout clock leaves paused time out', () => {
   assert.equal(clockPaused(live, 46 * 60_000), 11 * 60_000)
 })
 
-test('set times: local ISO with offset, clock and rest gaps, none invented', async () => {
-  const { isoLocal, setClock, restGaps } = await import('./buhat.ts')
+test('set times: local ISO with offset, and clock, none invented', async () => {
+  const { isoLocal, setClock } = await import('./buhat.ts')
   const iso = isoLocal(new Date('2026-12-01T17:02:11Z'))
   assert.equal(iso, '2026-12-01T18:02:11+01:00') // TZ=Europe/Berlin in npm test
   assert.equal(setClock({ weight: 40, reps: 8, at: iso }), '18:02')
   assert.equal(setClock({ weight: 40, reps: 8 }), '')
-  const sets = [
-    { weight: 40, reps: 8, at: '2026-12-01T18:02:11+01:00' },
-    { weight: 40, reps: 8, at: '2026-12-01T18:04:26+01:00' },
-    { weight: 40, reps: 7 },
-  ]
-  assert.deepEqual(restGaps(sets), [135, null])
 })
 
 test('January: the tracker has the same sets, rest and cues as the plan to read', () => {
