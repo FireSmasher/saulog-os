@@ -26,6 +26,7 @@ import { BigDay, DayMoment, flameClass, StreakPage } from './Streak'
 import { HoldButton, Count, MoodPic, SaveLabel, tickTime, Wheel, type Saving } from './Moves'
 import { itemFromRow, remembered, toRow, type DraftRow, type MealRow, type PlateItem } from '../lib/plate'
 import { besideOwn, keyOf, lessonOf, placeOf, sift, type Asked, type Double } from '../lib/doubles'
+import { afterUndo } from '../lib/undo-time'
 import type { confirmSnap, dropSnap, joinSnap, KeptPhoto, learnDouble, logsBetween, mealPhotos, openSnaps, SaveMeal, Snap } from '../lib/capture'
 import { openingReady } from '../lib/opening'
 import { hasUnsent, type PhotoQueue, type Unsent } from '../lib/photo-queue'
@@ -229,7 +230,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     const next = withRows(data, rows)
     const after = rewardsOf(next, today)
     setData((d) => d && withRows(d, rows))
-    api.writeCache(next)
+    api.writeCache(withRows(api.readCache() ?? data, rows)) // not from `data`: another save may be newer
     setEdits((n) => n + 1)
     const g = gainOf(before, after)
     celebrate(g, before.frozen.size < after.frozen.size || after.frozen.has(addDays(today, -1)))
@@ -259,10 +260,22 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     else setSheet(page)
   }
 
+  // On the "Add" sheet and on the phone, until he sends it or says no.
+  const holdMeal = (m: NewMeal) => void api.photos.hold({ id: m.id, files: m.files, ...m.at, ask: m.ask })
+  function lookOver(meals: Omit<NewMeal, 'id'>[]) {
+    const l = meals.map((m) => ({ ...m, id: crypto.randomUUID() }))
+    l.forEach(holdMeal)
+    setAdding((all) => [...all, ...l])
+  }
+  // He closed the app, or looked at the gym, before he sent them.
+  useEffect(() => {
+    void api.photos.held().then((l) => setAdding((all) => [...all, ...l.filter((h) => !all.some((m) => m.id === h.id)).map(({ id, files, date, time, ask }) => ({ id, files, at: { date, time }, ask }))]))
+  }, [api])
+
   // A new photo: he can turn it, add a close-up or say what it is, then Send.
   function snap(file: File) {
     setCapture(null)
-    setAdding((l) => [...l, { files: [file], at: { date: localDate(), time: localTime() }, ask: false }])
+    lookOver([{ files: [file], at: { date: localDate(), time: localTime() }, ask: false }])
   }
 
   // Pictures from his photos belong to the time they were taken. Without one inside, he is asked.
@@ -279,13 +292,13 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     const now = { date: localDate(), time: localTime() }
     // More close-ups than fit: the rest is asked as its own.
     const fit = byMeal(pics).flatMap((m) => Array.from({ length: Math.ceil(m.length / MAX_PICTURES) }, (_, i) => m.slice(i * MAX_PICTURES, (i + 1) * MAX_PICTURES)))
-    setAdding((l) => [...l, ...fit.map((m) => ({ files: m.map((p) => p.file), at: m[0].at ?? now, ask: !m[0].at }))])
+    lookOver(fit.map((m) => ({ files: m.map((p) => p.file), at: m[0].at ?? now, ask: !m[0].at })))
   }
 
   // It goes off and the screen is free: the meal is logged the next time he opens the app.
-  function addMeal([file, ...more]: File[], at: Taken, about: string) {
-    setAdding((l) => l.slice(1))
-    void api.photos.add(file, at.date, at.time, undefined, { more, about })
+  function addMeal(id: string, [file, ...more]: File[], at: Taken, about: string) {
+    setAdding((l) => l.filter((m) => m.id !== id))
+    void api.photos.add(file, at.date, at.time, undefined, { more, about }, id)
     onToast(`Added: ${mealName(at.time)}, ${at.date === today ? '' : `${dayName(at.date)}, `}${at.time}`)
   }
 
@@ -444,33 +457,29 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     }
   }
 
-  // Not mine: the meal leaves the page at once and the server when Undo is over. Closing the app
-  // before that keeps the meal.
+  // Not mine: the meal leaves the page at once and the server when Undo is over or the app closes.
   function dropMeal(logs: FoodLog[], pic?: Open['pic']) {
     const ids = logs.map((l) => l.id)
     const pics = [...new Set([...kept.filter((p) => p.logs.some((l) => ids.includes(l))), ...(pic?.id ? [pic as KeptPhoto] : [])])]
     setOpen(null)
     setDay(null)
     hide(ids)
-    const t = window.setTimeout(() => {
+    const said = `${mealName(logs[0].time)} deleted`
+    const undo = afterUndo((left) => {
       void undoRows(logs, pics.filter((p) => p.path)).then((ok) => ok && setKept((k) => k.filter((p) => !pics.includes(p))))
+      if (left) onToast(said) // the Undo goes
     }, 5000)
-    onToast(`${mealName(logs[0].time)} deleted`, {
-      label: 'Undo',
-      run: () => {
-        clearTimeout(t)
-        unhide(ids)
-      },
-    })
+    onToast(said, { label: 'Undo', run: () => void (undo() && unhide(ids)) })
   }
 
   // The same meal again, now.
   async function copyMeal(logs: FoodLog[]) {
+    const day = localDate() // `today` can be a minute old
     try {
       const rows = await saveAllOnce(
-        logs.map((l) => `copy|${today}|${l.id}`),
+        logs.map((l) => `copy|${day}|${l.id}`),
         (id) => !!data?.history.some((l) => l.id === id),
-        (ids) => api.saveMeal(logs.map((l, i) => ({ ...itemFromRow(l), key: ids[i] })), today, localTime(), null),
+        (ids) => api.saveMeal(logs.map((l, i) => ({ ...itemFromRow(l), key: ids[i] })), day, localTime(), null),
       )
       setDay(null)
       applyRows(rows)
@@ -516,7 +525,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
       changed()
       const put = (d: KainData | null) => d && { ...d, targets: d.targets && { ...d.targets, kcal } }
       setData(put)
-      const n = put(data)
+      const n = put(api.readCache() ?? data)
       if (n) api.writeCache(n)
       setGoalSaving('done')
       await tickTime()
@@ -790,15 +799,16 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     if (!data) return
     setCapture(null)
     const stamp = Date.now()
-    const temps = list.map((u, i): FoodLog => ({ ...u.template, id: `temp-${stamp}-${i}`, date: today, time: time ?? localTime() }))
+    const day = localDate() // `today` can be a minute old
+    const temps = list.map((u, i): FoodLog => ({ ...u.template, id: `temp-${stamp}-${i}`, date: day, time: time ?? localTime() }))
     const tempIds = new Set(temps.map((t) => t.id))
     setData((d) => d && { ...d, history: [...d.history, ...temps] })
     const done = await Promise.allSettled(
       list.map((u) =>
         saveOnce(
-          `${today}|${u.key}`,
+          `${day}|${u.key}`,
           (id) => data.history.some((l) => l.id === id),
-          (id) => api.logAgain(u.template, today, id, time),
+          (id) => api.logAgain(u.template, day, id, time),
         ),
       ),
     )
@@ -1206,13 +1216,14 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
 
       {adding[0] && (
         <AddPicture
-          key={adding.length}
+          key={adding[0].id}
           meal={adding[0]}
           today={today}
           day={adding[0].at.date === today ? '' : dayName(adding[0].at.date)}
           more={adding.length - 1}
-          onSend={addMeal}
-          onClose={() => setAdding((l) => l.slice(1))}
+          onSend={(...sent) => addMeal(adding[0].id, ...sent)}
+          onClose={() => (api.photos.forget(adding[0].id), setAdding((l) => l.slice(1)))}
+          onPics={(files) => holdMeal({ ...adding[0], files })}
           onBad={() => onToast('This picture does not open. Pick another one.')}
         />
       )}

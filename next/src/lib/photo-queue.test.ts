@@ -98,3 +98,31 @@ test('the close-ups and what he says it is go along, also after closing the app'
   await createPhotoQueue(disk, send).restore()
   assert.deepEqual(sent, [['jpeg', ['close'], 'It is rice.']])
 })
+
+test('a picture he has not sent yet survives closing the app, and is never sent by itself', async () => {
+  const disk = memoryDisk()
+  const sent: string[] = []
+  const send = async (_f: File, _d: string, _t: string, id: string) => void sent.push(id)
+  const meal = { id: 'm', files: [pic()], date: '2027-01-02', time: '13:05', ask: false }
+  await createPhotoQueue(disk, send).hold(meal)
+  const b = createPhotoQueue(disk, send)
+  await b.restore()
+  assert.deepEqual([sent, b.get().length], [[], 0])
+  const [back] = await b.held()
+  assert.deepEqual([back.id, back.time, back.ask, await back.files[0].text()], ['m', '13:05', false, 'jpeg'])
+  // Send writes over it: one entry, so it can not come back as a second meal.
+  await b.add(back.files[0], back.date, back.time, undefined, {}, back.id)
+  assert.deepEqual([sent, (await disk.all()).length, (await b.held()).length], [['m'], 0, 0])
+})
+
+test('Send or "Do not add" while the picture is still being written: it does not come back', async () => {
+  const disk = memoryDisk()
+  const q = createPhotoQueue(disk, async () => Promise.reject(new Error('offline')))
+  const meal = (id: string) => ({ id, files: [pic()], date: 'd', time: 't', ask: true })
+  void q.hold(meal('no'))
+  q.forget('no')
+  void q.hold(meal('send'))
+  await q.add(pic(), 'd', 't', undefined, {}, 'send')
+  await new Promise((r) => setTimeout(r, 5))
+  assert.deepEqual([(await disk.all()).map((p) => [p.id, p.ask]), (await q.held()).length], [[['send', undefined]], 0])
+})

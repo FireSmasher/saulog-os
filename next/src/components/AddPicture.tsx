@@ -5,7 +5,7 @@ import { mealName } from '../lib/day'
 import { turned } from '../lib/capture'
 import { CloseIcon, PlusIcon, TurnIcon } from './Icons'
 
-export type NewMeal = { files: File[]; at: Taken; ask: boolean } // ask: no time inside the picture
+export type NewMeal = { id: string; files: File[]; at: Taken; ask: boolean } // ask: no time inside the picture
 
 type Pic = { file: File; url: string; turn: number }
 type Props = {
@@ -16,12 +16,13 @@ type Props = {
   onSend: (files: File[], at: Taken, about: string) => void
   onClose: () => void
   onBad: () => void
+  onPics: (files: File[]) => void // a close-up came or went
 }
 
 export const aboutMeal = (what: string, place: string) =>
   [what.trim() && `It is ${what.trim()}.`, place.trim() && `It is from the restaurant ${place.trim()}.`].filter(Boolean).join(' ')
 
-export function AddPicture({ meal, today, day, more, onSend, onClose, onBad }: Props) {
+export function AddPicture({ meal, today, day, more, onSend, onClose, onBad, onPics }: Props) {
   const [pics, setPics] = useState<Pic[]>(() => meal.files.map((file) => ({ file, url: URL.createObjectURL(file), turn: 0 })))
   const [at, setAt] = useState(meal.at)
   const [what, setWhat] = useState('')
@@ -31,6 +32,12 @@ export function AddPicture({ meal, today, day, more, onSend, onClose, onBad }: P
   const urls = useRef(new Set<string>())
   for (const p of pics) urls.current.add(p.url)
   useEffect(() => () => urls.current.forEach((u) => URL.revokeObjectURL(u)), [])
+
+  const first = useRef(true)
+  useEffect(() => {
+    if (!first.current) onPics(pics.map((p) => p.file))
+    first.current = false
+  }, [pics.length]) // eslint-disable-line
 
   const patch = (url: string, turn: number) => setPics((l) => l.map((p) => (p.url === url ? { ...p, turn } : p)))
 
