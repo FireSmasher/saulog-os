@@ -100,9 +100,9 @@ export const demoApi: KainApi = {
     },
     yes: async (s) => {
       demoKept.unshift({ id: s.id, path: s.path, photo: s.photo, logs: (s.rows ?? []).map((r) => r.id) })
-      return s.rows ?? []
+      return { rows: s.rows ?? [], by: 'here' }
     },
-    no: async () => {},
+    no: async () => true,
     join: async () => {},
     learn: async () => {},
     kept: async () => [...demoKept, { id: 'k', path: '', photo: PLATE, logs: demoToday }, { id: 'm', path: '', photo: PLATE, logs: ['demo-oats', 'demo-skyr'] }],

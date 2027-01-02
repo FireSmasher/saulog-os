@@ -5,6 +5,7 @@ import { toLog, COLUMNS } from './log-row'
 import type { FoodLog } from './day'
 import type { Extra } from './photo-queue'
 import { saveLesson, type Lesson } from './doubles'
+import { no, yes, type Logged, type SnapDb } from './snap-answer'
 import {
   barcodeVariants,
   libraryFromRows,
@@ -246,23 +247,38 @@ export async function logsBetween(from: string, to: string): Promise<FoodLog[]> 
   return (data ?? []).map(toLog)
 }
 
+// What a photo that waits is answered with, see snap-answer.ts.
+const snapDb = (path: string): SnapDb => ({
+  logs: async (id) => {
+    const { data, error } = await supabase.from('food_photos').select('log_ids').eq('id', id)
+    if (error) throw error
+    return data.length ? (data[0].log_ids as string[]) : null
+  },
+  rows: async (ids) => {
+    const { data, error } = await supabase.from('food_logs').select(COLUMNS).in('id', ids)
+    if (error) throw error
+    return data.map(toLog)
+  },
+  put: async (rows) => {
+    const { data, error } = await supabase.from('food_logs').upsert(rows, { onConflict: 'id' }).select(COLUMNS)
+    if (error) throw error
+    return data.map(toLog)
+  },
+  mark: async (id, logs) => {
+    const { error } = await supabase.from('food_photos').update({ log_ids: logs }).eq('id', id).eq('log_ids', '{}')
+    if (error) throw error
+    void supabase.storage.from('meal-photos').remove([await draftPath(id)])
+  },
+  drop: (id) => dropUnsent(id, path),
+})
+
 // Yes: the draft becomes his meal. The row ids are fixed, so a second tap is no double.
-export async function confirmSnap(s: Snap): Promise<FoodLog[]> {
-  const { data, error } = await supabase.from('food_logs').upsert(s.rows ?? [], { onConflict: 'id' }).select(COLUMNS)
-  if (error) throw error
-  const saved = (data ?? []).map(toLog)
-  const marked = await supabase.from('food_photos').update({ log_ids: saved.map((l) => l.id) }).eq('id', s.id)
-  if (marked.error) throw marked.error
-  void supabase.storage.from('meal-photos').remove([await draftPath(s.id)])
-  return saved
-}
+export const confirmSnap = (s: Snap, typed: boolean): Promise<Logged> => yes(snapDb(s.path), s.id, s.rows ?? [], typed)
+// No: the photo, its row and the draft all go. false: its meal is logged already.
+export const dropSnap = (s: Snap): Promise<boolean> => no(snapDb(s.path), s.id)
 
 // Everything on it is logged already: the photo goes with that meal.
-export async function joinSnap(s: Snap, logs: string[]): Promise<void> {
-  const { error } = await supabase.from('food_photos').update({ log_ids: logs }).eq('id', s.id)
-  if (error) throw error
-  void supabase.storage.from('meal-photos').remove([await draftPath(s.id)])
-}
+export const joinSnap = (s: Snap, logs: string[]): Promise<void> => snapDb(s.path).mark(s.id, logs)
 
 // What he answered about doubles. food-parse reads it with every new photo. One after the other, or
 // two quick answers would miss each other.
@@ -273,8 +289,8 @@ export function learnDouble(l: Lesson): Promise<void> {
   return mine
 }
 
-// No: the photo, its row and the draft all go.
-export async function dropSnap(s: Pick<Snap, 'id' | 'path'>): Promise<void> {
+// He deleted the meal: its photo goes with it.
+export async function dropPhoto(s: Pick<Snap, 'id' | 'path'>): Promise<void> {
   const { error } = await supabase.from('food_photos').delete().eq('id', s.id)
   if (error) throw error
   void supabase.storage.from('meal-photos').remove([s.path, await draftPath(s.id)])

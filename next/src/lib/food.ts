@@ -7,7 +7,7 @@ import { bestCount, startsOn, type WorkoutRow } from './buhat'
 import { storedUser, userKey } from './user-store'
 import { COLUMNS, toLog } from './log-row'
 import { notSetUp } from './guard-fetch'
-import { dropSnap, unsendSnap } from './capture'
+import { dropPhoto, unsendSnap } from './capture'
 import type { FoodDb, FoodRow } from './food-queue'
 
 export { COLUMNS, toLog }
@@ -154,7 +154,7 @@ export function foodDb(uid: string): FoodDb {
       const { error } = await supabase.from('food_logs').delete().in('id', ids).eq('user_id', uid)
       if (error) throw error
     },
-    pic: async (p) => (await mine(), dropSnap(p)),
+    pic: async (p) => (await mine(), dropPhoto(p)),
     unsend: async (s) => (await mine(), unsendSnap(s.id, s.date, s.time)),
   }
 }
