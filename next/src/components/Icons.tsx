@@ -152,6 +152,24 @@ export function PlayIcon({ className }: IconProps) {
   )
 }
 
+export function PictureIcon({ className }: IconProps) {
+  return (
+    <svg {...base} className={className}>
+      <rect x="3" y="4.5" width="18" height="15" rx="2" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="M3.5 17l5-4.5 3.5 3 4-4.5 4.5 4.5" />
+    </svg>
+  )
+}
+
+export function TurnIcon({ className }: IconProps) {
+  return (
+    <svg {...base} strokeWidth={2} className={className}>
+      <path d="M19 12a7 7 0 1 1-2.1-5M19 4v4h-4" />
+    </svg>
+  )
+}
+
 export function TypeIcon({ className }: IconProps) {
   return (
     <svg {...base} className={className}>

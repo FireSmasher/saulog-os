@@ -25,9 +25,11 @@ import { JustLogged } from './Rewards'
 import { BigDay, DayMoment, flameClass, StreakPage } from './Streak'
 import { HoldButton, Count, MoodPic, SaveLabel, tickTime, Wheel, type Saving } from './Moves'
 import { itemFromRow, remembered, toRow, type DraftRow, type MealRow, type PlateItem } from '../lib/plate'
-import type { confirmSnap, dropSnap, KeptPhoto, logsBetween, mealPhotos, openSnaps, SaveMeal, Snap } from '../lib/capture'
+import { lessonOf, placeOf, restOf, sift, type Asked, type Double } from '../lib/doubles'
+import type { confirmSnap, dropSnap, joinSnap, KeptPhoto, learnDouble, logsBetween, mealPhotos, openSnaps, SaveMeal, Snap } from '../lib/capture'
 import { openingReady } from '../lib/opening'
 import { hasUnsent, type PhotoQueue, type Unsent } from '../lib/photo-queue'
+import { byMeal, MAX_PICTURES, sameMeal, takenAt, takenOf, type Taken } from '../lib/photo-time'
 import { loadStill, orReload } from '../lib/fresh'
 import { shared } from '../lib/shared'
 import { saveAllOnce, saveOnce } from '../lib/save-once'
@@ -37,10 +39,11 @@ import type { CaptureMode } from './Capture'
 // The capture screen (photo, voice, scanner, search) loads on first use; the service worker
 // precaches it, so it opens offline too.
 const Capture = lazy(() => orReload(() => import('./Capture'), hasUnsent).then((m) => ({ default: m.Capture })))
+import { AddPicture, type NewMeal } from './AddPicture'
 import { CheckMeals, dayName, MealView, shortName } from './Meal'
 import { DaySheet, MealList, Month } from './Month'
 import { UsualCards } from './UsualCards'
-import { CalendarIcon, CameraIcon, CheckIcon, ChevronRightIcon, FlameIcon, TypeIcon } from './Icons'
+import { CalendarIcon, CameraIcon, CheckIcon, ChevronRightIcon, FlameIcon, PictureIcon, TypeIcon } from './Icons'
 import { FirstOpen, WeekPage, YearStory } from './Recap'
 import { AskAlerts } from './Reminder'
 
@@ -55,7 +58,7 @@ export type KainApi = {
   photos: PhotoQueue
   unsend: (s: { id: string; date: string; time: string }) => Promise<void>
   // Take a photo: it logs itself once the foods are read. Photos his Mac found wait for a Yes.
-  snaps: { open: typeof openSnaps; yes: typeof confirmSnap; no: typeof dropSnap; kept: typeof mealPhotos }
+  snaps: { open: typeof openSnaps; yes: typeof confirmSnap; no: typeof dropSnap; join: typeof joinSnap; learn: typeof learnDouble; kept: typeof mealPhotos }
   logsBetween: typeof logsBetween
   deleteLogs: (ids: string[], pics?: { id: string; path: string }[]) => Promise<void>
   markRestDay: (date: string) => Promise<void>
@@ -79,6 +82,8 @@ export function rewardsOf(d: KainData, today: string, plan = hasPlan(storedUser(
     extraXp: 25 * (d.workoutBests ?? 0),
   })
 }
+
+const ownTimes = (photos: { path: string }[]) => photos.filter((p) => p.path.includes('-app-')).map((p) => takenOf(p.path))
 
 export function moveDays(d: KainData): Map<string, MoveDay> {
   const m = new Map<string, MoveDay>()
@@ -148,6 +153,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   const [snaps, setSnaps] = useState<Snap[]>([])
   const [kept, setKept] = useState<KeptPhoto[]>([])
   const [open, setOpen] = useState<Open | null>(null)
+  const [told, setTold] = useState<Record<string, boolean>>({}) // the same food or another one, by row id
   const [checking, setChecking] = useState(false)
   const [month, setMonth] = useState(false)
   const [day, setDay] = useState<string | null>(null) // the small page of one day
@@ -175,6 +181,8 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   const [goal, setGoal] = useState<number | null>(null) // the wheel is open
   const [goalSaving, setGoalSaving] = useState<Saving>(false)
   const taken = useRef<File | null>(null)
+  const library = useRef<HTMLInputElement>(null)
+  const [adding, setAdding] = useState<NewMeal[]>([]) // pictures he looks over before they go off, one meal at a time
 
   useEffect(() => {
     if (!shot || taken.current === shot) return
@@ -228,10 +236,34 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     else setSheet(page)
   }
 
-  // The photo goes off and the screen is free: the meal is logged the next time he opens the app.
+  // A new photo: he can turn it, add a close-up or say what it is, then Send.
   function snap(file: File) {
     setCapture(null)
-    void api.photos.add(file, localDate(), localTime())
+    setAdding((l) => [...l, { files: [file], at: { date: localDate(), time: localTime() }, ask: false }])
+  }
+
+  // Pictures from his photos belong to the time they were taken. Without one inside, he is asked.
+  async function insert(files: File[]) {
+    const pics: { file: File; at: Taken | null }[] = []
+    for (const file of files) {
+      try {
+        ;(await createImageBitmap(file)).close()
+        pics.push({ file, at: takenAt(await file.arrayBuffer()) })
+      } catch {
+        onToast(files.length > 1 ? 'One picture does not open. The others are here.' : 'This picture does not open. Pick another one.')
+      }
+    }
+    const now = { date: localDate(), time: localTime() }
+    // More close-ups than fit: the rest is asked as its own.
+    const fit = byMeal(pics).flatMap((m) => Array.from({ length: Math.ceil(m.length / MAX_PICTURES) }, (_, i) => m.slice(i * MAX_PICTURES, (i + 1) * MAX_PICTURES)))
+    setAdding((l) => [...l, ...fit.map((m) => ({ files: m.map((p) => p.file), at: m[0].at ?? now, ask: !m[0].at }))])
+  }
+
+  // It goes off and the screen is free: the meal is logged the next time he opens the app.
+  function addMeal([file, ...more]: File[], at: Taken, about: string) {
+    setAdding((l) => l.slice(1))
+    void api.photos.add(file, at.date, at.time, undefined, { more, about })
+    onToast(`Added: ${mealName(at.time)}, ${at.date === today ? '' : `${dayName(at.date)}, `}${at.time}`)
   }
 
   // A part of it may have arrived, so the server hears of it too.
@@ -272,23 +304,57 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     }
   }
 
+  // Where the food is that a new photo may show again.
+  const place = (s: Snap) => (d: Double) => placeOf(s, snaps, (data?.history ?? []).filter((l) => !gone.has(l.id)), addDays(today, -HISTORY_DAYS), d)
+  // Says what it did not count twice by itself. One tap counts it after all, and it learns from that.
+  function leftOut(s: Snap, out: Asked[]): boolean {
+    const own = out.filter((o) => !(o.row.id in told))
+    if (!own.length) return false
+    const names = own.length > 2 ? `${own.length} foods` : own.map((o) => shortName(o.row.name)).join(' and ')
+    onToast(`${names}: already logged at ${own[0].double.time}`, {
+      label: own.length > 1 ? 'Add them' : 'Add it',
+      run: () => {
+        for (const o of own) learn(o, false)
+        void api.saveMeal(own.map((o) => itemFromRow(o.row)), s.date, s.time, null).then(applyRows, () => onToast('Not saved. Check your connection and try again.'))
+      },
+    })
+    return true
+  }
+  const learn = (q: Asked, same: boolean) => void api.snaps.learn(lessonOf(q, same)).catch(() => {}) // it asks again next time
+  async function join(s: Snap, out: Asked[]) {
+    settled.current.add(s.id)
+    try {
+      await api.snaps.join(s, [...new Set(out.map((o) => o.double.id))])
+      setSnaps((l) => l.filter((x) => x.id !== s.id))
+      leftOut(s, out)
+    } catch {
+      settled.current.delete(s.id)
+    }
+  }
   // His own photos log themselves, with what he fixed on the same meal before.
   useEffect(() => {
     if (!data) return
     for (const s of snaps) {
       if (s.id === capture?.snap?.id) continue // he is typing this one himself
       if (!s.own || !s.rows?.length || settled.current.has(s.id) || api.photos.get().some((u) => u.id === s.id)) continue
-      const rows = remembered(s.rows, data.history)
-      const known = rows.some((x, i) => x.grams !== s.rows![i].grams)
+      const { eat, out, ask, wait } = sift(s.rows, place(s), told)
+      if (ask.length || wait) continue
+      if (!eat.length) {
+        void join(s, out)
+        continue
+      }
+      const rows = remembered(eat, data.history)
+      const known = rows.some((x, i) => x.grams !== eat[i].grams)
       void settle(s, rows).then((ok) => {
         if (!ok) return
         const plus = xp()
+        if (leftOut(s, out)) return
         if (s.date !== today) onToast(`${mealName(s.time)} of ${dayName(s.date)} is logged${plus}`)
         else if (known) onToast(`Same as last time, so I used those weights.${plus}`)
         else if (plus) onToast(`${mealName(s.time)} logged${plus}`)
       })
     }
-  }, [snaps, data, sending, capture]) // eslint-disable-line
+  }, [snaps, data, sending, capture, told]) // eslint-disable-line
 
   async function answer(s: Snap, yes: boolean): Promise<boolean> {
     const ok = await settle(s, yes ? s.rows : null)
@@ -499,7 +565,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   }, [error, refresh])
 
   // Pull down at the top: the flame stretches, let go and it jumps while the day loads again.
-  const free = goal === null && !open && !checking && !capture && !sheet && !day && !month
+  const free = goal === null && !adding.length && !open && !checking && !capture && !sheet && !day && !month
   useEffect(() => {
     if (!free) return
     let from: number | null = null
@@ -625,11 +691,33 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
     if (counts !== undefined) void navigator.setAppBadge?.(counts ? 0 : 1).catch(() => {}) // only a Home Screen app has one
   }, [counts])
 
-  // Photos his Mac found, with what he fixed on the same meal before.
+  // Photos his Mac found, with what he fixed on the same meal before. One that he also put in himself
+  // waits for his own, then only the foods that are not on his own are left.
+  const foundAll = useMemo(() => {
+    const coming: Taken[] = [...ownTimes(snaps), ...sending]
+    return snaps
+      .filter((s) => !s.own && s.rows?.length && !coming.some((m) => sameMeal(m, s)))
+      .map((s) => {
+        const mine = kept.filter((p) => ownTimes([p]).some((m) => sameMeal(m, s))).flatMap((p) => p.logs)
+        const rest = restOf(s.rows!, (data?.history ?? []).filter((l) => mine.includes(l.id)).map((l) => l.name))
+        return { s, rest, ...sift(rest, place(s), told) }
+      })
+  }, [snaps, data, kept, sending, told, gone]) // eslint-disable-line
   const found = useMemo(
-    () => snaps.filter((s) => !s.own && s.rows?.length).map((s) => ({ ...s, rows: remembered(s.rows!, data?.history ?? []) })),
-    [snaps, data],
+    () => foundAll.filter((f) => f.eat.length && !f.ask.length && !f.wait).map((f) => ({ ...f.s, rows: remembered(f.eat, data?.history ?? []) })),
+    [foundAll, data],
   )
+  // A picture with nothing new on it is no question.
+  useEffect(() => {
+    for (const f of foundAll) {
+      if (f.eat.length || f.ask.length || f.wait || settled.current.has(f.s.id)) continue
+      void (f.rest.length ? join(f.s, f.out) : settle(f.s, null)) // all of it is on his own picture: the copy goes
+    }
+  }, [foundAll]) // eslint-disable-line
+  // One question per photo at a time: the same food again, or more of it?
+  const asking = data
+    ? [...snaps.filter((s) => s.own && s.rows?.length).map((s) => ({ s, ...sift(s.rows!, place(s), told) })), ...foundAll].flatMap((f) => (f.ask.length ? [{ s: f.s, q: f.ask[0] }] : []))
+    : []
   const loadMonth = useCallback(
     async (from: string, to: string) => {
       const [logs, photos] = await Promise.all([api.logsBetween(from, to), api.snaps.kept(from, to)])
@@ -856,7 +944,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
         ))}
       </nav>
 
-      {(sending.length > 0 || waiting.length > 0 || found.length > 0) && (
+      {(sending.length > 0 || waiting.length > 0 || found.length > 0 || asking.length > 0) && (
         <section className="news" aria-label="New photos">
           {sending.map((s) => (
             <div key={s.photo} className="news-row" role="status">
@@ -869,7 +957,8 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
               )}
               <div>
                 <h2 className="card-title">
-                  {mealName(s.time)}, {s.time}
+                  {mealName(s.time)}, {s.date === today ? '' : `${dayName(s.date)}, `}
+                  {s.time}
                 </h2>
                 <p className="muted">
                   {s.failed ? 'Not sent yet. It sends itself when you have internet.' : 'Sending your photo.'}
@@ -899,9 +988,12 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
                 <h2 className="card-title">{s.rows ? headline('nofood', s.id) : `${mealName(s.time)}, ${s.date === today ? '' : `${dayName(s.date)}, `}${s.time}`}</h2>
                 {s.rows ? (
                   <div className="row">
-                    <button className="link-btn" onClick={() => (void answer(s, false), onCamera())}>
-                      Try again
-                    </button>
+                    {/* The camera gives the time of now, so not for a meal of another day. */}
+                    {s.date === today && (
+                      <button className="link-btn" onClick={() => (void answer(s, false), onCamera())}>
+                        Try again
+                      </button>
+                    )}
                     <button className="link-btn" onClick={() => setCapture({ mode: 'plate', snap: s })}>
                       Type it
                     </button>
@@ -927,6 +1019,33 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
               </div>
             </div>
           ))}
+          {asking.map(({ s, q }) => {
+            const { id, name, time } = q.double
+            const before = id && (kept.find((p) => p.logs.includes(id)) ?? snaps.find((x) => x.rows?.some((r) => r.id === id)))?.photo
+            const [mine, old] = [shortName(q.row.name), shortName(name)]
+            const say = (same: boolean) => {
+              setTold((t) => ({ ...t, [q.row.id]: same }))
+              learn(q, same)
+            }
+            return (
+              <div key={q.row.id} className="news-row ask-row">
+                {before && <img src={before} alt={`Your photo of ${time}`} />}
+                {s.photo && <img src={s.photo} alt={`Your photo of ${s.time}`} />}
+                <div>
+                  <h2 className="card-title">{!id ? `${mine}: one or two?` : mine === old ? `${mine}: the same as at ${time}?` : `${mine}: is it the ${old.toLowerCase()} from ${time}?`}</h2>
+                  {!id && <p className="muted">It is on more than one picture.</p>}
+                  <div className="row">
+                    <button className="link-btn" onClick={() => say(true)}>
+                      {id ? 'Same one' : 'One'}
+                    </button>
+                    <button className="link-btn" onClick={() => say(false)}>
+                      {id ? 'New one' : 'Two'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
           {found.length > 0 && (
             <button className="news-row" onClick={() => {
               yeses.current = points.current = 0
@@ -973,6 +1092,22 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
           </p>
         )}
         <MealList logs={view.logs} photos={kept} onMeal={openLogs} onHold={(logs, pic) => setHeld({ logs, pic })} />
+        <button className="list-row way-in" onClick={() => library.current?.click()}>
+          <PictureIcon />
+          <b className="list-main">Add pictures from your photos</b>
+        </button>
+        <input
+          ref={library}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => {
+            const files = [...(e.target.files ?? [])]
+            e.target.value = ''
+            void insert(files)
+          }}
+        />
         <button className="list-row way-in" onClick={() => setMonth(true)}>
           <CalendarIcon />
           <b className="list-main">Other days</b>
@@ -997,6 +1132,19 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
             </button>
           </section>
         </div>
+      )}
+
+      {adding[0] && (
+        <AddPicture
+          key={adding.length}
+          meal={adding[0]}
+          today={today}
+          day={adding[0].at.date === today ? '' : dayName(adding[0].at.date)}
+          more={adding.length - 1}
+          onSend={addMeal}
+          onClose={() => setAdding((l) => l.slice(1))}
+          onBad={() => onToast('This picture does not open. Pick another one.')}
+        />
       )}
 
       {sheet?.kind === 'logged' && (() => {

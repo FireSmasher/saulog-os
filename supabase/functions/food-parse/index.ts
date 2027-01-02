@@ -8,10 +8,12 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0'
 import { foodsFromHistory, rowsFromSnap } from '../../../next/src/lib/plate.ts'
 import { COLUMNS, toLog } from '../../../next/src/lib/log-row.ts'
+import { doubleOf, lessonsOf, NEAR_MIN, type Lesson, type Near } from '../../../next/src/lib/doubles.ts'
 
 // Public half of the key on his Mac. Not a secret: it can only check, not sign.
 const WORKER_KEY = 'MCowBQYDK2VwAyEAbHFiwNGfaPu/9T9OEFStYS6UJbNc3BQivrrxwG5syrE='
 const MAX_IMAGE_B64 = 2_500_000
+const MAX_IMAGES = 8
 const STALE_MS = 120_000
 const MEAL_STALE_MS = 30 * 24 * 3600_000 // a photo waits this long for the Mac
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -28,6 +30,13 @@ function json(body: unknown, status = 200) {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+
+// In parts: a whole photo at once is too many arguments.
+const base64 = (b: Uint8Array) => {
+  let s = ''
+  for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768))
+  return btoa(s)
+}
 
 async function fromWorker(sig: string, ts: string, raw: string) {
   if (!(Math.abs(Date.now() - Number(ts)) < 60_000)) return false
@@ -65,19 +74,51 @@ Deno.serve(async (req) => {
     const { user_id, date, time } = photo.data
     await saveDraft(id, user_id, date, String(time).slice(0, 5), items)
   }
+  // What he logged in the hours around this meal, and photos that still wait for his answer.
+  const around = async (user_id: string, id: string, date: string, time: string) => {
+    const at = (d: string, t: string) => Date.parse(`${d}T${String(t).slice(0, 5)}:00Z`) / 60_000
+    const now = at(date, time)
+    const day = (n: number) => new Date(now * 60_000 + n * 86400_000).toISOString().slice(0, 10)
+    const near = (r: { date: string; time: string }) => Math.abs(at(r.date, r.time) - now) <= NEAR_MIN
+    const [logs, pics, told] = await Promise.all([
+      db.from('food_logs').select('id, date, time, name').eq('user_id', user_id).gte('date', day(-1)).lte('date', day(1)),
+      db.from('food_photos').select('id, date, time, path, log_ids').eq('user_id', user_id).gte('date', day(-1)).lte('date', day(1)),
+      lessonsOf(box, user_id).catch((): Lesson[] => []), // without them it asks once more, the meal still counts
+    ])
+    if (logs.error || pics.error) throw logs.error ?? pics.error
+    const photos = pics.data.filter((p) => p.id !== id && near(p))
+    const open = await Promise.all(
+      photos.filter((p) => !p.log_ids?.length).map(async (p) => {
+        const { data } = await box.download(`${user_id}/drafts/${p.id}.json`)
+        const rows = data ? (JSON.parse(await data.text()) as { id: string; name: string; notes: string }[]) : []
+        // What is a double itself is already in the list.
+        return rows.filter((r) => !doubleOf(r)?.id).map((r) => ({ ...r, date: p.date, time: p.time, photo: true }))
+      }),
+    )
+    const seen = new Set(photos.flatMap((p) => p.log_ids ?? []))
+    const foods: Near[] = [...logs.data.filter((l) => near(l) && l.id.slice(0, -2) !== id.slice(0, -2)).map((l) => ({ ...l, photo: seen.has(l.id) })), ...open.flat()]
+      // Never 0: that means twice on the pictures of one meal.
+      .map((f) => ({ id: f.id, name: f.name, time: String(f.time).slice(0, 5), apart: Math.max(1, Math.abs(at(f.date, f.time) - now)), photo: f.photo }))
+    return { foods, photos, lessons: told }
+  }
   const saveDraft = async (id: string, user_id: string, date: string, time: string, items: unknown) => {
     const since = new Date(Date.now() - 42 * 24 * 3600_000).toISOString().slice(0, 10)
     const past = await db.from('food_logs').select(COLUMNS).eq('user_id', user_id).gte('date', since).order('date', { ascending: false }).limit(1000)
     if (past.error) throw past.error
-    const rows = rowsFromSnap(id, date, time, foodsFromHistory(past.data.map(toLog)), items)
+    const { foods, lessons } = await around(user_id, id, date, time)
+    const rows = rowsFromSnap(id, date, time, foodsFromHistory(past.data.map(toLog)), items, foods, lessons)
     const saved = await box.upload(`${user_id}/drafts/${id}.json`, JSON.stringify(rows), { contentType: 'application/json', cacheControl: '0', upsert: true })
     if (saved.error) throw saved.error
-    return rows.length
+    return rows.length > 0 // with only doubles too: the app says what it left out
+  }
+  const owner = () => {
+    const user_id = (Deno.env.get('FOOD_PARSE_USERS') ?? '').split(',')[0].trim()
+    if (!user_id) throw new Error('no user')
+    return user_id
   }
   // A food photo his Mac found among his camera photos. The row comes last: it is what the app shows.
   const cameraMeal = async (m: { id: string; date: string; time: string; image: string; items: unknown }) => {
-    const user_id = (Deno.env.get('FOOD_PARSE_USERS') ?? '').split(',')[0].trim()
-    if (!user_id) throw new Error('no user')
+    const user_id = owner()
     if (!(await saveDraft(m.id, user_id, m.date, m.time, m.items))) {
       await box.remove([`${user_id}/drafts/${m.id}.json`])
       return false
@@ -96,6 +137,26 @@ Deno.serve(async (req) => {
   if (sig) {
     if (!(await fromWorker(sig, req.headers.get('x-worker-ts') ?? '', raw))) return json({ error: 'not_allowed' }, 401)
     const msg = JSON.parse(raw)
+    // What the Mac compares a new meal with. A photo of his app is known by its id alone.
+    if (msg.before) {
+      const b = msg.before
+      if (!UUID.test(b.id) || (b.date !== undefined && (!/^\d{4}-\d\d-\d\d$/.test(b.date) || !/^\d\d:\d\d$/.test(b.time)))) return json({ error: 'bad_meal' }, 400)
+      try {
+        const own = b.date ? { data: { user_id: owner(), date: b.date, time: b.time }, error: null } : await db.from('food_photos').select('user_id, date, time').eq('id', b.id).maybeSingle()
+        if (own.error) throw own.error
+        if (!own.data) return json({ foods: [], photos: [], lessons: [] }) // he removed it
+        const { foods, photos, lessons } = await around(own.data.user_id, b.id, own.data.date, own.data.time)
+        const images = await Promise.all(
+          photos.sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time)).slice(-3).map(async (p) => {
+            const { data } = await box.download(p.path)
+            return data ? [{ time: String(p.time).slice(0, 5), image: base64(new Uint8Array(await data.arrayBuffer())) }] : []
+          }),
+        )
+        return json({ time: String(own.data.time).slice(0, 5), foods, photos: images.flat(), lessons })
+      } catch (e) {
+        return json({ error: String((e as Error).message ?? e) }, 502)
+      }
+    }
     if (msg.meal) {
       const m = msg.meal
       if (!UUID.test(m.id) || !/^\d{4}-\d\d-\d\d$/.test(m.date) || !/^\d\d:\d\d$/.test(m.time) || !m.image || m.image.length > MAX_IMAGE_B64) return json({ error: 'bad_meal' }, 400)
@@ -144,24 +205,26 @@ Deno.serve(async (req) => {
   const allowed = (Deno.env.get('FOOD_PARSE_USERS') ?? '').split(',').map((x) => x.trim())
   if (!userId || !allowed.includes(userId)) return json({ error: 'not_allowed' }, 401)
 
-  let body: { log?: unknown; image?: unknown; transcript?: unknown; onPlate?: unknown }
+  let body: { log?: unknown; image?: unknown; images?: unknown; transcript?: unknown; onPlate?: unknown }
   try {
     body = JSON.parse(raw)
   } catch {
     return json({ error: 'bad_json' }, 400)
   }
   const image = typeof body.image === 'string' ? body.image : ''
+  // Every picture of the meal, the first one again included. An old app sends only `image`.
+  const images = Array.isArray(body.images) ? body.images.filter((x): x is string => typeof x === 'string' && !!x).slice(0, MAX_IMAGES) : []
   const transcript = typeof body.transcript === 'string' ? body.transcript.slice(0, 2000) : ''
   const onPlate = Array.isArray(body.onPlate) ? body.onPlate.filter((x) => typeof x === 'string').slice(0, 30) : []
   if (!image && !transcript) return json({ error: 'empty' }, 400)
-  if (image.length > MAX_IMAGE_B64) return json({ error: 'image_too_big' }, 413)
+  if ([image, ...images].some((x) => x.length > MAX_IMAGE_B64)) return json({ error: 'image_too_big' }, 413)
 
   if (body.log !== undefined) {
     if (typeof body.log !== 'string' || !UUID.test(body.log) || !image) return json({ error: 'bad_id' }, 400)
     const own = await db.from('food_photos').select('id').eq('id', body.log).eq('user_id', userId).maybeSingle()
     if (own.error) return json({ error: 'queue' }, 502)
     if (!own.data) return json({ error: 'not_allowed' }, 403)
-    const { error } = await put(body.log + '.meal', { image, transcript, onPlate })
+    const { error } = await put(body.log + '.meal', { image, images, transcript, onPlate })
     return error ? json({ error: 'queue' }, 502) : json({ queued: true }, 202)
   }
 

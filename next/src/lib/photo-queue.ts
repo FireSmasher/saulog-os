@@ -2,10 +2,12 @@
 // having no internet loses nothing. Lives outside the page: a look at the gym does not stop it.
 import { shared } from './shared.ts'
 
-export type Unsent = { id: string; date: string; time: string; file: File; photo: string; stored: boolean; failed: boolean; logIds?: string[] }
-export type SavedPhoto = { id: string; date: string; time: string; type: string; bytes: ArrayBuffer; logIds?: string[] }
+// more: the other pictures of the same meal, close-ups mostly. about: what he says it is.
+export type Extra = { more?: File[]; about?: string }
+export type Unsent = { id: string; date: string; time: string; file: File; photo: string; stored: boolean; failed: boolean; logIds?: string[] } & Extra
+export type SavedPhoto = { id: string; date: string; time: string; type: string; bytes: ArrayBuffer; logIds?: string[]; more?: { type: string; bytes: ArrayBuffer }[]; about?: string }
 export type PhotoDisk = { all: () => Promise<SavedPhoto[]>; put: (p: SavedPhoto) => Promise<void>; del: (id: string) => Promise<void> }
-export type SendPhoto = (file: File, date: string, time: string, id: string, logIds?: string[]) => Promise<void>
+export type SendPhoto = (file: File, date: string, time: string, id: string, logIds?: string[], extra?: Extra) => Promise<void>
 const DISK_MS = 3000 // a phone that does not answer must not hold the photo back
 
 const all = new Set<{ get: () => Unsent[] }>()
@@ -35,7 +37,7 @@ export function createPhotoQueue(disk: PhotoDisk, send: SendPhoto, now: () => nu
     busy.add(id)
     patch(id, { failed: false })
     try {
-      await send(u.file, u.date, u.time, id, u.logIds)
+      await send(u.file, u.date, u.time, id, u.logIds, { more: u.more, about: u.about })
       forget(id)
     } catch {
       const tries = (wait.get(id)?.tries ?? 0) + 1
@@ -46,13 +48,12 @@ export function createPhotoQueue(disk: PhotoDisk, send: SendPhoto, now: () => nu
     }
   }
 
-  async function add(file: File, date: string, time: string, logIds?: string[]) {
+  async function add(file: File, date: string, time: string, logIds?: string[], { more, about }: Extra = {}) {
     const id = crypto.randomUUID()
-    list.set([...list.get(), { id, date, time, file, photo: URL.createObjectURL(file), stored: false, failed: false, logIds }])
+    list.set([...list.get(), { id, date, time, file, photo: URL.createObjectURL(file), stored: false, failed: false, logIds, more, about }])
     // The phone is full: it still goes off now, and the page says to keep the app open.
-    const stored = file
-      .arrayBuffer()
-      .then((bytes) => disk.put({ id, date, time, type: file.type, bytes, logIds }))
+    const stored = Promise.all([file, ...(more ?? [])].map(async (f) => ({ type: f.type, bytes: await f.arrayBuffer() })))
+      .then(([first, ...rest]) => disk.put({ id, date, time, ...first, logIds, ...(rest.length && { more: rest }), ...(about && { about }) }))
       .then(
         () => (gone.has(id) ? disk.del(id) : patch(id, { stored: true })),
         () => {},
@@ -77,8 +78,9 @@ export function createPhotoQueue(disk: PhotoDisk, send: SendPhoto, now: () => nu
         const back = saved
           .filter((p) => !known.has(p.id))
           .map((p): Unsent => {
-            const file = new File([p.bytes], 'meal.jpg', { type: p.type })
-            return { id: p.id, date: p.date, time: p.time, file, photo: URL.createObjectURL(file), stored: true, failed: true, logIds: p.logIds }
+            const open = (b: { type: string; bytes: ArrayBuffer }) => new File([b.bytes], 'meal.jpg', { type: b.type })
+            const file = open(p)
+            return { id: p.id, date: p.date, time: p.time, file, photo: URL.createObjectURL(file), stored: true, failed: true, logIds: p.logIds, more: p.more?.map(open), about: p.about }
           })
         if (back.length) list.set([...back, ...list.get()])
         return sendAll(true)

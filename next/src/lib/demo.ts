@@ -6,6 +6,7 @@ import type { KainApi } from '../components/Kain'
 import type { KainData } from './food'
 import { itemFromRow, toRow } from './plate'
 import type { KeptPhoto } from './capture'
+import { noteOf } from './doubles'
 import { summarise } from './rewards'
 import { createPhotoQueue, memoryDisk } from './photo-queue'
 import type { ActivityLog } from './types-social'
@@ -56,7 +57,7 @@ function build(today: string): KainData {
     if (i % 2) history.push(row(d, '13:07', 'Broccoli'))
     history.push(row(d, '19:40', 'Eggs, whole'), row(d, '21:00', 'Whey shake'))
   }
-  history.push(row(today, '08:20', 'Oats, rolled'), row(today, '08:20', 'Skyr'))
+  history.push({ ...row(today, '08:20', 'Oats, rolled'), id: 'demo-oats' }, { ...row(today, '08:20', 'Skyr'), id: 'demo-skyr' })
   const lunch = ['Potato wedges', 'Chicken breast', 'Avocado', 'Cucumber'].map((f) => row(today, '13:05', f))
   if (new URLSearchParams(location.search).get('day') !== 'new') history.push(...lunch)
   demoToday = lunch.map((l) => l.id)
@@ -93,6 +94,8 @@ export const demoApi: KainApi = {
         draft('a', false, '19:40', ['Chicken breast', 'Rice, cooked', 'Cucumber', 'Mayonnaise'], addDays(today, -1)),
         draft('b', false, '13:05', ['Potato wedges', 'Chicken breast', 'Avocado', 'Cucumber']),
         draft('c', false, '16:20', ['Skyr']),
+        // One picture of his with a food it is not sure about and one it knows from before.
+        ((s) => ({ ...s, rows: s.rows.map((r, i) => (i > 1 ? r : { ...r, notes: r.notes + noteOf({ ...[{ id: 'demo-oats', name: 'Oats, rolled' }, { id: 'demo-skyr', name: 'Skyr' }][i], time: '08:20', apart: 45, sure: i > 0 }) })) }))(draft('d', true, '09:05', ['Oats, rolled', 'Skyr', 'Avocado'])),
       ]
     },
     yes: async (s) => {
@@ -100,7 +103,9 @@ export const demoApi: KainApi = {
       return s.rows ?? []
     },
     no: async () => {},
-    kept: async () => [...demoKept, { id: 'k', path: '', photo: PLATE, logs: demoToday }],
+    join: async () => {},
+    learn: async () => {},
+    kept: async () => [...demoKept, { id: 'k', path: '', photo: PLATE, logs: demoToday }, { id: 'm', path: '', photo: PLATE, logs: ['demo-oats', 'demo-skyr'] }],
   },
   logsBetween: async () => [],
 }

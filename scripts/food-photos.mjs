@@ -2,41 +2,62 @@
 // food. Only a food photo is sent on; the log holds counts, never what is in a photo.
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
-import { call, readMeal } from './food-worker.mjs'
+import { call, compare, readMeal } from './food-worker.mjs'
 
 const FILE = new URL('./photos-seen.json', import.meta.url)
-const SAME_MEAL_MS = 10 * 60_000
+const SAME_MEAL_MS = 20 * 60_000 // one meal, photographed slowly
+const MAX_PHOTOS = 8
 
-// shortcut: a second food photo within 10 minutes counts as the same meal, so "Yes to all" never
-// logs a meal twice. Group the photos per meal if he misses a dish.
-export async function look(p, state, read, send) {
-  if (state.seen[p.id]) return
-  if (Math.abs(p.ms - state.lastFood) >= SAME_MEAL_MS) {
-    const items = await read({ image: p.image })
-    if (items.length) {
-      const { sent } = await send({ meal: { id: p.id, date: p.date, time: p.time, image: p.image, items } })
-      if (sent) state.lastFood = p.ms
+// Food photos less than 20 minutes apart are one meal: the whole table and the close-ups are read
+// together, and the one that shows the most is sent. A meal waits until 20 minutes after its last
+// photo, so a close-up that comes later is not missed: what is not in `seen` comes again next hour.
+export async function look(photos, state, read, check, send, now = Date.now()) {
+  const near = (a, b) => Math.abs(a - b) < SAME_MEAL_MS
+  const meals = []
+  for (const p of [...photos].sort((a, b) => a.ms - b.ms)) {
+    if (state.seen[p.id]) continue
+    try {
+      const { items } = await read({ image: p.image })
+      if (!items.length) state.seen[p.id] = p.ms
+      else if (near(meals.at(-1)?.at(-1).ms, p.ms)) meals.at(-1).push({ ...p, items })
+      else meals.push([{ ...p, items }])
+    } catch (e) {
+      console.error(new Date().toISOString(), 'will try again:', e.message) // not marked as seen
     }
   }
-  state.seen[p.id] = p.ms
+  // More than fit: the next ones are a meal of their own, compared with the first.
+  const parts = meals.filter((m) => !near(m.at(-1).ms, now)).flatMap((m) => Array.from({ length: Math.ceil(m.length / MAX_PHOTOS) }, (_, i) => m.slice(i * MAX_PHOTOS, (i + 1) * MAX_PHOTOS)))
+  for (const part of parts) {
+    try {
+      const { items, main } = part.length > 1 ? await read({ images: part.map((p) => p.image), alone: part.map((p) => p.items) }) : { items: part[0].items, main: 0 }
+      const { id, date, time } = part[0]
+      const checked = await check(items, part.map((p) => p.image), { id, date, time })
+      await send({ meal: { id, date, time, image: part[main].image, items: checked } })
+      for (const p of part) state.seen[p.id] = p.ms
+    } catch (e) {
+      console.error(new Date().toISOString(), 'will try again:', e.message)
+    }
+  }
 }
 
 if (process.argv[2] === 'run') {
-  let state = { seen: {}, lastFood: 0 }
+  let state = { seen: {} }
   try {
     state = JSON.parse(readFileSync(FILE, 'utf8'))
   } catch (e) {
     if (e.code !== 'ENOENT') throw e
   }
+  const photos = []
   for await (const line of createInterface({ input: process.stdin })) {
     try {
-      await look(JSON.parse(line), state, readMeal, call)
+      photos.push(JSON.parse(line))
     } catch (e) {
-      console.error(new Date().toISOString(), 'will try again:', e.message) // not marked as seen
-      continue
+      console.error(new Date().toISOString(), 'bad line:', e.message)
     }
-    for (const [id, ms] of Object.entries(state.seen)) if (Date.now() - ms > 3 * 86400_000) delete state.seen[id]
-    writeFileSync(new URL(FILE + '.tmp'), JSON.stringify(state))
-    renameSync(new URL(FILE + '.tmp'), FILE)
   }
+  await look(photos, state, readMeal, compare, call)
+  const recent = (ms) => Date.now() - ms < 3 * 86400_000
+  const seen = Object.fromEntries(Object.entries(state.seen).filter(([, ms]) => recent(ms)))
+  writeFileSync(new URL(FILE + '.tmp'), JSON.stringify({ seen }))
+  renameSync(new URL(FILE + '.tmp'), FILE)
 }

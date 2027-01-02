@@ -30,7 +30,8 @@ func uuid(_ s: String) -> String {
 }
 
 // Only pictures an Apple camera took: no screenshots, chat pictures or GoPro files.
-func jpeg(_ data: Data) -> Data? {
+// `taken`: the clock of the phone when he took it. This Mac can be in another time zone.
+func jpeg(_ data: Data) -> (img: Data, taken: String?)? {
   guard let src = CGImageSourceCreateWithData(data as CFData, nil),
     let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
     let tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any],
@@ -43,7 +44,8 @@ func jpeg(_ data: Data) -> Data? {
   let out = NSMutableData()
   guard let dst = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
   CGImageDestinationAddImage(dst, img, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary) // no place data
-  return CGImageDestinationFinalize(dst) ? out as Data : nil
+  let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any]
+  return CGImageDestinationFinalize(dst) ? (out as Data, exif?[kCGImagePropertyExifDateTimeOriginal] as? String) : nil
 }
 
 let find = PHFetchOptions()
@@ -73,9 +75,13 @@ found.enumerateObjects { asset, _, _ in
   guard seen[id] == nil, let made = asset.creationDate else { return }
   _ = autoreleasepool {
     PHImageManager.default().requestImageDataAndOrientation(for: asset, options: ask) { data, _, _, _ in
-      guard let data, let img = jpeg(data) else { return }
-      let when = day.string(from: made).split(separator: " ")
-      let line: [String: Any] = ["id": id, "ms": Int(made.timeIntervalSince1970 * 1000), "date": when[0], "time": when[1], "image": img.base64EncodedString()]
+      guard let data, let photo = jpeg(data) else { return }
+      // "2027:01:02 01:07:31" becomes "2027-01-02" and "01:07".
+      let own = (photo.taken ?? "").split(separator: " ").map(String.init)
+      let when = own.count == 2 && own[0].count == 10 && own[1].count >= 5
+        ? [own[0].replacingOccurrences(of: ":", with: "-"), String(own[1].prefix(5))]
+        : day.string(from: made).split(separator: " ").map(String.init)
+      let line: [String: Any] = ["id": id, "ms": Int(made.timeIntervalSince1970 * 1000), "date": when[0], "time": when[1], "image": photo.img.base64EncodedString()]
       guard var json = try? JSONSerialization.data(withJSONObject: line) else { return }
       json.append(10)
       if (try? pipe.fileHandleForWriting.write(contentsOf: json)) != nil { new += 1 }

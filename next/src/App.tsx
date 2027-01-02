@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalSt
 import type { Session } from '@supabase/supabase-js'
 import { myId, rememberedEmail, saveGoal, supabase } from './lib/supabase'
 import { clearCache, foodDb, inHistory, loadKain, markRestDay, readCache, usualRow, writeCache, type KainData } from './lib/food'
-import { confirmSnap, dropSnap, logsBetween, mealPhotos, openSnaps, saveThumb, snapMeal } from './lib/capture'
+import { confirmSnap, dropSnap, joinSnap, learnDouble, logsBetween, mealPhotos, openSnaps, saveThumb, snapMeal } from './lib/capture'
 import { createFoodQueue } from './lib/food-queue'
 import { createPhotoQueue, hasUnsent, phoneDisk } from './lib/photo-queue'
 import { toRow } from './lib/plate'
@@ -92,14 +92,14 @@ function useFood(userId: string | undefined) {
     if (!userId) return null
     const queue = createFoodQueue(userId, foodDb(userId), localStorage)
     const sets = createSetQueue(userId, setDb(userId), localStorage)
-    const photos = createPhotoQueue(phoneDisk(userId), async (file, date, time, id) => {
+    const photos = createPhotoQueue(phoneDisk(userId), async (file, date, time, id, _logIds, extra) => {
       if ((await myId()) !== userId) throw new Error('Another account')
-      return snapMeal(file, date, time, id)
+      return snapMeal(file, date, time, id, extra)
     })
     // The pictures of meals he typed or said wait the same way.
-    const thumbs = createPhotoQueue(phoneDisk(`${userId}:thumbs`), async (...photo) => {
+    const thumbs = createPhotoQueue(phoneDisk(`${userId}:thumbs`), async (file, date, time, id, logIds) => {
       if ((await myId()) !== userId) throw new Error('Another account')
-      return saveThumb(...photo)
+      return saveThumb(file, date, time, id, logIds)
     })
     const withWaiting = (d: KainData, over: typeof queue.over): KainData => ({
       ...d,
@@ -144,7 +144,7 @@ function useLiveApi(food: Food): KainApi | null {
         return queue.del(ids, pics)
       },
       unsend: queue.unsend,
-      snaps: { open: openSnaps, yes: confirmSnap, no: dropSnap, kept: mealPhotos },
+      snaps: { open: openSnaps, yes: confirmSnap, no: dropSnap, join: joinSnap, learn: learnDouble, kept: mealPhotos },
       logsBetween: (from, to) => queue.load(() => logsBetween(from, to), (rows, over) => over(rows).filter((r) => r.date >= from && r.date <= to)),
       markRestDay,
       saveGoal,

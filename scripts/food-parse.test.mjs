@@ -17,7 +17,7 @@ const from = (t) => {
     return { data: hit, error: null }
   }
   const q = {
-    select: () => q, gte: () => q, order: () => q, limit: () => q,
+    select: () => q, gte: () => q, lte: () => q, order: () => q, limit: () => q,
     eq: (k, v) => (tests.push([k, v]), q),
     upsert: async (r) => (tables[t].some((x) => x.id === r.id) || tables[t].push({ log_ids: [], ...r }), { error: null }),
     maybeSingle: async () => ({ data: run().data[0] ?? null, error: null }),
@@ -29,7 +29,7 @@ export const createClient = () => ({ from, storage: { from: () => ({
   upload: async (p, d) => globalThis.boxDown ? { error: { message: 'down' } } : (files.set(p, { d, t: new Date().toISOString() }), { error: null }),
   download: async (p) => ({ data: files.has(p) ? new Blob([files.get(p).d]) : null }),
   remove: async (a) => (a.forEach((p) => files.delete(p)), {}),
-  list: async (_, o) => ({ error: null, data: [...files].map(([p, f]) => ({ name: p.slice(5), created_at: f.t })).filter((f) => f.name.includes(o?.search ?? '')) }),
+  list: async (d, o) => ({ error: null, data: [...files].filter(([p]) => p.startsWith(d + '/')).map(([p, f]) => ({ name: p.slice(d.length + 1), created_at: f.t })).filter((f) => f.name.includes(o?.search ?? '')) }),
 }) } })`)
 const { publicKey, privateKey } = generateKeyPairSync('ed25519')
 const src = readFileSync(new URL('../supabase/functions/food-parse/bundled.ts', import.meta.url), 'utf8')
@@ -75,6 +75,9 @@ test('camera meal: a draft for his Yes, nothing logged, kept when saving fails',
   assert.equal((await post(me, { image: 'abc', log: id })).status, 202)
   const job = await (await mac({ next: true })).json()
   assert.deepEqual([job.id, job.log, job.image], [id, true, 'abc'])
+  assert.equal((await post(me, { image: 'abc', images: ['abc', 'close', 7, ''], transcript: 'It is nasi lemak.', log: id })).status, 202)
+  const both = await (await mac({ next: true })).json()
+  assert.deepEqual([both.id, both.images, both.transcript], [id, ['abc', 'close'], 'It is nasi lemak.'])
   const items = [{ name: 'Rice', grams: 200, grams_said: false, kcal_100g: 130, protein_100g: 3, carb_100g: 28, fat_100g: 0.3 }]
   globalThis.boxDown = true
   assert.equal((await mac({ done: id, log: true, items })).status, 502)
@@ -93,19 +96,56 @@ test('camera photos: food is sent once as an open question, the rest never leave
   const t = globalThis.tables
   t.food_photos.length = t.food_logs.length = 0
   const items = [{ name: 'Rice', grams: 200, grams_said: false, kcal_100g: 130, protein_100g: 3, carb_100g: 28, fat_100g: 0.3 }]
-  const photo = (n, min, image) => ({ id: `${n}1111111-2222-4333-8444-555555555555`, ms: 1e12 + min * 60_000, date: '2026-12-29', time: '13:00', image })
-  const state = { seen: {}, lastFood: 0 }
-  const sent = []
-  const read = async ({ image }) => (image === btoa('food') ? items : [])
+  const photo = (n, min, image) => ({ id: `${n}1111111-2222-4333-8444-555555555555`, ms: 1e12 + min * 60_000, date: '2026-12-29', time: new Date(13 * 3600_000 + min * 60_000).toISOString().slice(11, 16), image })
+  const state = { seen: {} }
+  const sent = [], together = []
+  // The close-up is photo 1 here, the whole table photo 2.
+  const read = async ({ image, images }) => {
+    if (images) together.push(images.length)
+    return { items: images || image.startsWith(btoa('foo')) ? items : [], main: images ? 1 : 0 }
+  }
   const send = async (m) => (sent.push(m), (await mac(m)).json())
-  for (const p of [photo(1, 0, btoa('selfie')), photo(2, 1, btoa('food')), photo(2, 1, btoa('food')), photo(3, 5, btoa('food')), photo(4, 60, btoa('food'))])
-    await look(p, state, read, send)
+  const same = async (items) => items
+  const at = (min) => 1e12 + min * 60_000
+  const close = photo(2, 1, btoa('foo1')), table = photo(3, 5, btoa('foo2')), later = photo(4, 60, btoa('foo3'))
+
+  // Too early: he may still take a close-up. Only the selfie is done with.
+  await look([photo(1, 0, btoa('selfie')), close], state, read, same, send, at(6))
+  assert.deepEqual([sent.length, Object.keys(state.seen).length], [0, 1])
+
+  // Whole table and close-up: read together, one question, with the picture of the whole table.
+  await look([table, later, close], state, read, same, send, at(65))
+  assert.deepEqual(together, [2])
+  assert.deepEqual(sent.map((m) => [m.meal.id[0], m.meal.image]), [['2', table.image]])
+  await look([later], state, read, same, send, at(90))
   assert.deepEqual(sent.map((m) => m.meal.id[0]), ['2', '4'])
-  assert.deepEqual(t.food_photos.map((r) => [r.user_id, r.time, r.log_ids.length]), [['me', '13:00', 0], ['me', '13:00', 0]])
-  assert.equal(files.size, 4)
+
+  // The same rice an hour later is a question, never a silent second plate.
+  const note = (id) => JSON.parse(files.get(`me/drafts/${id}.json`).d)[0].notes
+  assert.match(note(later.id), /\| double 0 59 13:01 \S+ Rice$/)
+
+  // A late close-up is compared with what the Mac saw before: sure, so the app leaves it out and says so.
+  const { foods, photos } = await (await mac({ before: { id: photo(6, 8).id, date: '2026-12-29', time: '13:08' } })).json()
+  assert.deepEqual([foods.map((f) => [f.name, f.time, f.apart, f.photo]), photos.map((p) => p.time)], [[['Rice', '13:01', 7, true]], ['13:01', '14:00']])
+  await look([close, later, photo(6, 8, btoa('foo4'))], state, read, async (l) => l.map((f) => ({ ...f, same: { id: foods[0].id, answer: 'same' } })), send, at(120))
+  assert.equal(sent.length, 3)
+  assert.deepEqual(t.food_photos.map((r) => [r.user_id, r.time, r.log_ids.length]), [['me', '13:01', 0], ['me', '14:00', 0], ['me', '13:08', 0]])
+  assert.match(note(photo(6, 8).id), /\| double 1 7 13:01 /)
+  assert.equal(files.size, 6)
   assert.equal(t.food_logs.length, 0)
-  const bad = photo(5, 200, btoa('food'))
-  await assert.rejects(look(bad, state, async () => { throw new Error('slow') }, send))
+
+  // The model fails on one photo: it comes again next hour, and the others still go through.
+  const bad = photo(5, 200, btoa('slow'))
+  await look([bad, photo(7, 300, btoa('foo5'))], state, async (m) => { if (m.image === bad.image) throw new Error('slow'); return read(m) }, same, send, at(400))
   assert.equal(state.seen[bad.id], undefined)
+  assert.deepEqual(sent.map((m) => m.meal.id[0]), ['2', '4', '6', '7'])
   assert.equal((await mac({ meal: { ...bad, date: '../x', items } })).status, 400)
+
+  // More photos than fit in one meal: none is left out. And the server knows his answers.
+  sent.length = together.length = 0
+  await look(Array.from({ length: 10 }, (_, i) => photo((10 + i).toString(16), 600 + i, btoa('foo' + i))), state, read, same, send, at(900))
+  assert.deepEqual([together, sent.length], [[8, 2], 2])
+  files.set('me/doubles/1-a.json', { d: JSON.stringify([{ name: 'Rice', as: 'Rice', apart: 9, same: true, at: 1 }]), t: '' })
+  const told = await (await mac({ before: { id: bad.id, date: '2026-12-29', time: '16:20' } })).json()
+  assert.deepEqual(told.lessons.map((l) => l.name), ['Rice'])
 })

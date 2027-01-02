@@ -3,6 +3,8 @@
 import { myId, supabase } from './supabase'
 import { toLog, COLUMNS } from './log-row'
 import type { FoodLog } from './day'
+import type { Extra } from './photo-queue'
+import { saveLesson, type Lesson } from './doubles'
 import {
   barcodeVariants,
   libraryFromRows,
@@ -83,6 +85,20 @@ export async function preparePhoto(file: File): Promise<Photo> {
   return { ai, thumb, preview: URL.createObjectURL(thumb) }
 }
 
+// The picture turned a quarter to the right, `quarters` times.
+export async function turned(file: File, quarters: number): Promise<File> {
+  const from = await drawScaled(file, 2048)
+  const to = document.createElement('canvas')
+  const side = quarters % 2 === 1
+  to.width = side ? from.height : from.width
+  to.height = side ? from.width : from.height
+  const c = to.getContext('2d')!
+  c.translate(to.width / 2, to.height / 2)
+  c.rotate((quarters * Math.PI) / 2)
+  c.drawImage(from, -from.width / 2, -from.height / 2)
+  return new File([await toBlob(to, 0.9)], 'meal.jpg', { type: 'image/jpeg' })
+}
+
 // ---------- AI draft ----------
 
 export type AiResult = { items: PlateItem[] } | { error: string }
@@ -126,15 +142,17 @@ export async function saveThumb(file: File, date: string, time: string, id: stri
 // The id stays the same when he tries again, so a reply that got lost never logs a meal twice.
 const snapPath = async (id: string, date: string, time: string) => `${await myId()}/${date}/${time.replace(':', '')}-app-${id.slice(0, 8)}.jpg`
 
-export async function snapMeal(file: File, date: string, time: string, id: string): Promise<void> {
+export async function snapMeal(file: File, date: string, time: string, id: string, { more = [], about }: Extra = {}): Promise<void> {
   const photo = await preparePhoto(file)
   URL.revokeObjectURL(photo.preview)
+  const images = [photo.ai]
+  for (const f of more) images.push((await drawScaled(f, 1024)).toDataURL('image/jpeg', 0.8).split(',')[1]) // one by one: a phone has little memory
   const path = await snapPath(id, date, time)
   const up = await supabase.storage.from('meal-photos').upload(path, photo.thumb, { contentType: 'image/jpeg' })
   if (up.error && !/exists/i.test(up.error.message)) throw up.error // there from the try before
   const row = await supabase.from('food_photos').upsert({ id, date, time, path }, { onConflict: 'id', ignoreDuplicates: true })
   if (row.error) throw row.error
-  const { error } = await supabase.functions.invoke('food-parse', { body: { image: photo.ai, log: id } })
+  const { error } = await supabase.functions.invoke('food-parse', { body: { image: photo.ai, images, transcript: about, log: id } })
   if (error) {
     // Nothing to drop: it did arrive, and its meal is logged.
     if (await dropUnsent(id, path)) throw error
@@ -215,7 +233,10 @@ export async function mealPhotos(from: string, to: string): Promise<KeptPhoto[]>
   if (error) throw error
   if (!data?.length) return []
   const photos = await photoLinks(data.map((r) => String(r.path)))
-  return data.flatMap((r, i) => (photos[i] ? [{ id: String(r.id), path: String(r.path), photo: photos[i], logs: r.log_ids as string[] }] : []))
+  const list = data.flatMap((r, i) => (photos[i] ? [{ id: String(r.id), path: String(r.path), photo: photos[i], logs: r.log_ids as string[] }] : []))
+  // A later close-up of a meal comes after the photo the meal was read from.
+  const later = (p: KeptPhoto) => Number(!p.logs.some((l) => l.slice(0, -2) === p.id.slice(0, -2)))
+  return list.sort((a, b) => later(a) - later(b))
 }
 
 // Every food row of his between two dates, for the month page.
@@ -234,6 +255,22 @@ export async function confirmSnap(s: Snap): Promise<FoodLog[]> {
   if (marked.error) throw marked.error
   void supabase.storage.from('meal-photos').remove([await draftPath(s.id)])
   return saved
+}
+
+// Everything on it is logged already: the photo goes with that meal.
+export async function joinSnap(s: Snap, logs: string[]): Promise<void> {
+  const { error } = await supabase.from('food_photos').update({ log_ids: logs }).eq('id', s.id)
+  if (error) throw error
+  void supabase.storage.from('meal-photos').remove([await draftPath(s.id)])
+}
+
+// What he answered about doubles. food-parse reads it with every new photo. One after the other, or
+// two quick answers would miss each other.
+let learning: Promise<unknown> = Promise.resolve()
+export function learnDouble(l: Lesson): Promise<void> {
+  const mine = learning.then(async () => saveLesson(supabase.storage.from('meal-photos'), await myId(), l))
+  learning = mine.catch(() => {})
+  return mine
 }
 
 // No: the photo, its row and the draft all go.

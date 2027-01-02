@@ -984,3 +984,15 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 - Streak 1 and 15 XP on 1 Jan with nothing eaten is not a counting bug: a set (push-ups too) or a 30 minute Move of that day gives exactly that. His rows were not read.
 - Widget: three widths in the number look are 8 points smaller, its left edge was cut off. Not seen on a phone. Edwin dropped the widget on 1 Jan.
 - Tested with a pretend server, offline then online. Not on his iPhone, no real photo.
+
+## UPDATE 2 Jan 2027: several pictures of one meal, and "is it a double?"
+
+- Edwin: "make it smart that some pictures are over all and some pictures are very close pictures for better clarity", and "I need the system to be self learning that when its multiple pictures it checks if its actually double or just a close up picture, if not sure then ask in the app, all the time this needs to happen".
+- One meal, several pictures: each one is read alone first, then all together. The photo with the most different foods open on it is the meal's photo, close-ups give names and weights. The Mac finder groups photos less than 20 minutes apart and waits 20 minutes after the last one.
+- Doubles, for every photo from the app and from the Mac: `scripts/food-worker.mjs` (`findTwice`, `findDoubles`, `compare`) asks the server for foods within 180 minutes, their photos and his earlier answers (`{before}` message), and the local model says same, new or unsure per food. `next/src/lib/doubles.ts` decides, in the server and in the app: left out by itself only when the model says same, the names match, both have a picture and they are at most 30 minutes apart, or when his last two answers on these foods agree. Everything else with the same name becomes a question in Kain. If the check fails, same names nearby still become a question.
+- The decision travels in the `notes` of the draft row and is removed before the row is logged. Left out foods are named in a message with "Add it".
+- Learning: each answer goes to `<user id>/doubles/` in the `meal-photos` bucket, last 200. The storage rules let the app add and delete files, not overwrite them, so each save writes a new file with all answers and then removes the ones it read.
+- App: "Add pictures from your photos" uses the time inside the picture (EXIF). A sheet before Send: turn, close-ups, day and time, what it is, restaurant. New: a camera photo now waits for one tap on Send; closed before that, it is not kept.
+- Finder (`main.swift`): date and time come from the picture too, so a meal on a trip is not shifted to the Mac's time zone.
+- Found by a fresh check before going live, closed: a food counted twice when the Mac's copy of his own picture was removed; other dishes on that copy lost (now only the foods on his own picture are left out, the rest is asked); photos after the eighth ignored; a Mac photo with only doubles vanished without a word; old pictures outside the six weeks counted without asking.
+- `food-parse` goes live before the Mac scripts. An old server takes the `before` message for a check-in.

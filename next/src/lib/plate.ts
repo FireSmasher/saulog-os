@@ -1,6 +1,7 @@
 // Pure logic for logging a meal: the food library, search, the spoken-grams parser and
 // the plate maths. No network, no React, tested by `npm test`.
 import type { FoodLog } from './day'
+import { decide, noteOf, type Lesson, type Near } from './doubles.ts'
 
 export type Per100 = { kcal: number; protein: number; carb: number; fat: number }
 
@@ -259,6 +260,8 @@ export type AiItem = {
   seen_in_photo: boolean
   x?: number // middle of the food on the photo, percent from the left and the top
   y?: number
+  same?: unknown // the logged food it may be, see doubles.ts
+  twice?: unknown
 }
 
 export function itemFromAi(foods: Food[], a: AiItem, strict = false): PlateItem {
@@ -280,7 +283,7 @@ export function itemFromAi(foods: Food[], a: AiItem, strict = false): PlateItem 
 }
 
 // Rows for a meal nobody checks first. Ids come from the photo id, so a repeat is no double.
-export function rowsFromSnap(id: string, date: string, time: string, foods: Food[], ai: unknown) {
+export function rowsFromSnap(id: string, date: string, time: string, foods: Food[], ai: unknown, near: Near[] = [], lessons: Lesson[] = []) {
   const ok = (n: unknown, max: number) => typeof n === 'number' && n >= 0 && n <= max
   return ((Array.isArray(ai) ? ai : []) as AiItem[])
     .filter((a) => a && typeof a.name === 'string' && a.name.trim() && ok(a.grams, 3000) && a.grams >= 1 && ok(a.kcal_100g, 900) &&
@@ -291,7 +294,9 @@ export function rowsFromSnap(id: string, date: string, time: string, foods: Food
       // 0 and 0: the food is not on the photo.
       const at: [number, number] | undefined = ok(a.x, 100) && ok(a.y, 100) && (a.x || a.y) ? [Math.round(a.x!), Math.round(a.y!)] : undefined
       const key = id.slice(0, -2) + n.toString(16).padStart(2, '0')
-      return toRow({ ...itemFromAi(foods, { ...a, name }, true), key, read: `${name} ${Math.round(a.grams)}`, at }, date, time)
+      const row = toRow({ ...itemFromAi(foods, { ...a, name }, true), key, read: `${name} ${Math.round(a.grams)}`, at }, date, time)
+      const double = decide(name, a.same, a.twice, near, lessons)
+      return double ? { ...row, notes: row.notes + noteOf(double) } : row
     })
 }
 
@@ -367,7 +372,7 @@ const splitRead = (read: string) => {
   const m = read.match(/^(.*) ([\d.]+)$/)
   return m ? { name: m[1], grams: Number(m[2]) } : null
 }
-const sameFood = (a: string, b: string) => {
+export const sameFood = (a: string, b: string) => {
   const [x, y] = [words(a), words(b)]
   return x.length > 0 && y.length > 0 && (x.every((w) => y.includes(w)) || y.every((w) => x.includes(w)))
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createPhotoQueue, hasUnsent, memoryDisk } from './photo-queue.ts'
+import { createPhotoQueue, hasUnsent, memoryDisk, type SendPhoto } from './photo-queue.ts'
 
 const pic = () => new File(['jpeg'], 'IMG.jpg', { type: 'image/jpeg' })
 
@@ -82,4 +82,19 @@ test('the picture of a typed meal waits with the foods it belongs to', async () 
   const got: unknown[] = []
   await createPhotoQueue(disk, async (_f, _d, _t, _id, logIds) => void got.push(logIds)).restore()
   assert.deepEqual(got, [['food1']])
+})
+
+test('the close-ups and what he says it is go along, also after closing the app', async () => {
+  const disk = memoryDisk()
+  let offline = true
+  const sent: unknown[] = []
+  const send: SendPhoto = async (f, _d, _t, _id, _logs, extra) => {
+    if (offline) throw new Error('offline')
+    sent.push([await f.text(), await Promise.all((extra?.more ?? []).map((m) => m.text())), extra?.about])
+  }
+  const close = new File(['close'], 'IMG2.jpg', { type: 'image/jpeg' })
+  await createPhotoQueue(disk, send).add(pic(), 'd', 't', undefined, { more: [close], about: 'It is rice.' })
+  offline = false
+  await createPhotoQueue(disk, send).restore()
+  assert.deepEqual(sent, [['jpeg', ['close'], 'It is rice.']])
 })
