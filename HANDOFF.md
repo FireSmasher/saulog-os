@@ -996,3 +996,10 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 - Finder (`main.swift`): date and time come from the picture too, so a meal on a trip is not shifted to the Mac's time zone.
 - Found by a fresh check before going live, closed: a food counted twice when the Mac's copy of his own picture was removed; other dishes on that copy lost (now only the foods on his own picture are left out, the rest is asked); photos after the eighth ignored; a Mac photo with only doubles vanished without a word; old pictures outside the six weeks counted without asking.
 - `food-parse` goes live before the Mac scripts. An old server takes the `before` message for a check-in.
+
+### LIVE since 2 Jan 2027, 09:40
+- App: commit 8b6334d on Pages. `food-parse`: deployed, read back identical to `bundled.ts` of that commit. Undo: paste `bundled.ts` of 47112a8.
+- Mac: new worker runs, new finder installed. Undo: `~/Library/Application Support/saulog-food/bak-2027-01-02/`.
+- The rebuilt finder needs the macOS Photos permission once more (only Edwin presses it). Until then `photos.log` gets no new lines; `Photos not allowed` there means it was refused: System Settings, Privacy & Security, Photos.
+- Checked: tests 213 + 4, tsc, the demo at phone width, and the live server answering the Mac's `before` question with real foods. Not yet seen: a real double asked in the live app, and the new finder on a real day.
+- Photos found before 09:40 were read the old way, so their questions carry no double check.
