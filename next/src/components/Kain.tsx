@@ -42,7 +42,7 @@ import type { CaptureMode } from './Capture'
 // precaches it, so it opens offline too.
 const Capture = lazy(() => orReload(() => import('./Capture'), hasUnsent).then((m) => ({ default: m.Capture })))
 import { AddPicture, type NewMeal } from './AddPicture'
-import { CheckMeals, dayName, MealView, shortName } from './Meal'
+import { CheckMeals, dayName, MealView, Pictures, shortName } from './Meal'
 import { DaySheet, MealList, Month } from './Month'
 import { UsualCards } from './UsualCards'
 import { CalendarIcon, CameraIcon, CheckIcon, ChevronRightIcon, FlameIcon, PictureIcon, TypeIcon } from './Icons'
@@ -320,7 +320,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   }
 
   const keepPhoto = (s: Snap, rows: FoodLog[]) =>
-    s.photo && rows.length && setKept((k) => [{ id: s.id, path: s.path, photo: s.photo, logs: rows.map((r) => r.id) }, ...k])
+    s.photo && rows.length && setKept((k) => [{ id: s.id, path: s.path, photo: s.photo, more: s.more, logs: rows.map((r) => r.id) }, ...k])
 
   const xp = () => {
     const n = points.current
@@ -891,6 +891,9 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
       flushSync(show)
     })
   }
+  // Also a close-up that came later and joined the meal.
+  const picturesFor = ({ pic, logs = [] }: Open) =>
+    pic ? [...new Set([pic, ...kept.filter((p) => logs.some((l) => p.logs.includes(l.id)))].flatMap((p) => [p.photo, ...(p.more ?? [])]))].filter(Boolean) : []
   const over = kcalTarget > 0 && view.eaten.kcal > kcalTarget
   const proteinDone = proteinTarget > 0 && view.eaten.protein >= proteinTarget
   const strip = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6))
@@ -909,7 +912,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
       {open && (
         <MealView
           title={`${mealName(open.time)}, ${open.date === today ? '' : `${dayName(open.date)}, `}${open.time}`}
-          photo={open.pic?.photo}
+          photos={picturesFor(open)}
           rows={open.rows}
           pick={open.pick}
           draft={!!open.snap}
@@ -1031,6 +1034,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
                   {s.failed ? 'Not sent yet. It sends itself when you have internet.' : 'Sending your photo.'}
                   {!s.stored && ' Keep the app open.'}
                 </p>
+                {s.others.length > 0 && <Pictures photos={s.others} />}
                 {s.failed && (
                   <div className="row">
                     <button className="link-btn" onClick={() => void api.photos.retry(s.id)}>
@@ -1053,6 +1057,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
               )}
               <div>
                 <h2 className="card-title">{s.rows ? headline('nofood', s.id) : `${mealName(s.time)}, ${s.date === today ? '' : `${dayName(s.date)}, `}${s.time}`}</h2>
+                {!!s.more?.length && <Pictures photos={s.more} />}
                 {s.rows ? (
                   <div className="row">
                     {/* The camera gives the time of now, so not for a meal of another day. */}
@@ -1101,6 +1106,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
                 <div>
                   <h2 className="card-title">{!id ? `${mine}: one or two?` : mine === old ? `${mine}: the same as at ${time}?` : `${mine}: is it the ${old.toLowerCase()} from ${time}?`}</h2>
                   {!id && <p className="muted">It is on more than one picture.</p>}
+                  {!!s.more?.length && <Pictures photos={s.more} />}
                   <div className="row">
                     <button className="link-btn" onClick={() => say(true)}>
                       {id ? 'Same one' : 'One'}

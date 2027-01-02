@@ -135,6 +135,49 @@
   align-self: stretch;
 }
 
+/* Every picture of a meal that is there already, small in one line. */
+.shots {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.shots > button,
+.shots > span {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: none;
+}
+
+.shots > [aria-pressed='true'] {
+  border-color: var(--ink);
+}
+
+.shots > * > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 9px;
+  object-fit: cover;
+}
+
+.news-row .shots {
+  margin-top: 8px;
+}
+
+.deck-card .shots {
+  flex: none;
+  padding: 12px 18px 0;
+}
+
+.page-body .shots {
+  margin-bottom: 14px;
+}
+
 /* The pictures of one meal, side by side; the next one peeks in from the right. */
 .pics {
   align-self: stretch;

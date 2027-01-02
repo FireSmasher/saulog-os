@@ -9,7 +9,7 @@ const SAME_MEAL_MS = 20 * 60_000 // one meal, photographed slowly
 const MAX_PHOTOS = 8
 
 // Food photos less than 20 minutes apart are one meal: the whole table and the close-ups are read
-// together, and the one that shows the most is sent. A meal waits until 20 minutes after its last
+// together, and sent with the one that shows the most first. A meal waits until 20 minutes after its last
 // photo, so a close-up that comes later is not missed: what is not in `seen` comes again next hour.
 // A photo that could not be read holds its meal back, five times at most: half a meal would become two.
 export async function look(photos, state, read, check, send, now = Date.now(), save = () => {}) {
@@ -39,7 +39,7 @@ export async function look(photos, state, read, check, send, now = Date.now(), s
       const { items, main } = part.length > 1 ? await read({ images: part.map((p) => p.image), alone: part.map((p) => p.items) }) : { items: part[0].items, main: 0 }
       const { id, date, time } = part[0]
       const checked = await check(items, part.map((p) => p.image), { id, date, time })
-      await send({ meal: { id, date, time, image: part[main].image, items: checked } })
+      await send({ meal: { id, date, time, image: part[main].image, more: part.filter((_, i) => i !== main).map((p) => p.image), items: checked } })
       for (const p of part) state.seen[p.id] = p.ms
       save() // stopped halfway: what is sent is not sent again
     } catch (e) {

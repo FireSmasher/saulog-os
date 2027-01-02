@@ -49,11 +49,30 @@ export function MealPhoto({ photo, rows, picked, onPick, top, bottom, className 
   )
 }
 
+// Every picture of one meal, so he sees that nothing is missing. A tap shows one large.
+export function Pictures({ photos, shown, onShow }: { photos: string[]; shown?: number; onShow?: (i: number) => void }) {
+  return (
+    // A tap or a slide here does not swipe the card below it.
+    <div className="shots" onPointerDown={(e) => e.stopPropagation()}>
+      {photos.map((p, i) => {
+        const img = <img src={p} alt={onShow ? '' : 'Another picture of this meal'} draggable={false} />
+        return onShow ? (
+          <button key={p} aria-label={`Picture ${i + 1} of ${photos.length}`} aria-pressed={i === shown} onClick={() => onShow(i)}>
+            {img}
+          </button>
+        ) : (
+          <span key={p}>{img}</span>
+        )
+      })}
+    </div>
+  )
+}
+
 // ---------- One meal: what was it, and how much ----------
 
 type MealViewProps = {
   title: string
-  photo?: string
+  photos: string[] // the main one first: the foods are written on it
   rows: MealRow[]
   pick?: string | null // opens with this food ready to change
   draft?: boolean // not logged yet
@@ -63,8 +82,10 @@ type MealViewProps = {
   onClose: () => void
 }
 
-export function MealView({ title, photo, rows, pick, draft, history, onSave, onDelete, onClose }: MealViewProps) {
+export function MealView({ title, photos, rows, pick, draft, history, onSave, onDelete, onClose }: MealViewProps) {
   const [items, setItems] = useState(() => rows.map(itemFromRow))
+  const [shown, setShown] = useState(0)
+  const photo = photos[shown] ?? photos[0]
   const [picked, setPicked] = useState<string | null>(pick ?? null)
   const [finding, setFinding] = useState<string | null>(null) // key of the food to swap, or 'new'
   const [query, setQuery] = useState('')
@@ -134,8 +155,9 @@ export function MealView({ title, photo, rows, pick, draft, history, onSave, onD
       <button className="page-close" data-back aria-label="Back" autoFocus onClick={() => saving || onClose()}>
         <ChevronRightIcon className="flip" />
       </button>
-      {photo && <MealPhoto photo={photo} rows={items.map((i) => ({ id: i.key, name: i.name, grams: i.grams, ...itemNumbers(i), item_id: null, notes: `${i.gramsGuess ? 'grams guessed' : ''}${i.at ? ` | at ${i.at.join(' ')}` : ''}` }))} picked={picked} onPick={setPicked} top={16} bottom={90} />}
+      {photo && <MealPhoto photo={photo} rows={(photo === photos[0] ? items : []).map((i) => ({ id: i.key, name: i.name, grams: i.grams, ...itemNumbers(i), item_id: null, notes: `${i.gramsGuess ? 'grams guessed' : ''}${i.at ? ` | at ${i.at.join(' ')}` : ''}` }))} picked={picked} onPick={setPicked} top={16} bottom={90} />}
       <div className="page-body">
+        {photos.length > 1 && <Pictures photos={photos} shown={shown} onShow={setShown} />}
         <div className={photo ? undefined : 'page-top'}>
           <h1 className="header-title">{title}</h1>
           <p className="muted">{mealLine(plateTotals(items))}</p>
@@ -303,9 +325,11 @@ export function CheckMeals({ snaps, today, onAnswer, onChange, onClose }: CheckP
   const [x, setX] = useState(0)
   const [busy, setBusy] = useState(false)
   const [went, setWent] = useState<'yes' | 'no' | null>(null)
+  const [shown, setShown] = useState(0)
   const from = useRef<number | null>(null)
   const s = snaps[0]
   if (!s) return null
+  const photos = [s.photo, ...(s.more ?? [])].filter(Boolean)
   const items = s.rows.map(itemFromRow)
   const meal = mealName(s.time)
   const day = s.date === today ? '' : s.date === addDays(today, -1) ? ' yesterday' : `, ${dayName(s.date)}`
@@ -317,6 +341,7 @@ export function CheckMeals({ snaps, today, onAnswer, onChange, onClose }: CheckP
     setX(yes ? 0 : -500)
     await onAnswer(s, yes)
     setX(0)
+    setShown(0)
     setWent(null)
     setBusy(false)
   }
@@ -351,7 +376,8 @@ export function CheckMeals({ snaps, today, onAnswer, onChange, onClose }: CheckP
       <div className="deck">
         {snaps.length > 1 && <div className="deck-next" />}
         <article key={s.id} className={from.current === null ? 'deck-card settle' : 'deck-card'} style={{ transform: went === 'yes' ? 'translateY(-46vh) scale(0.08)' : `translateX(${x}px) rotate(${x / 24}deg)` }} {...drag}>
-          {s.photo && <img src={s.photo} alt="The meal your Mac found" draggable={false} />}
+          {photos[0] && <img src={photos[shown] ?? photos[0]} alt="The meal your Mac found" draggable={false} />}
+          {photos.length > 1 && <Pictures photos={photos} shown={shown} onShow={setShown} />}
           <div className="deck-text">
             <div className="line">
               <h2 className="card-title">

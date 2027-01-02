@@ -4,7 +4,7 @@ import { shared } from './shared.ts'
 
 // more: the other pictures of the same meal, close-ups mostly. about: what he says it is.
 export type Extra = { more?: File[]; about?: string }
-export type Unsent = { id: string; date: string; time: string; file: File; photo: string; stored: boolean; failed: boolean; logIds?: string[] } & Extra
+export type Unsent = { id: string; date: string; time: string; file: File; photo: string; others: string[]; stored: boolean; failed: boolean; logIds?: string[] } & Extra
 export type SavedPhoto = { id: string; date: string; time: string; type: string; bytes: ArrayBuffer; logIds?: string[]; more?: { type: string; bytes: ArrayBuffer }[]; about?: string; ask?: boolean }
 // Pictures he still looks over, not sent. ask: no time inside the picture.
 export type Held = { id: string; files: File[]; date: string; time: string; ask: boolean }
@@ -33,7 +33,7 @@ export function createPhotoQueue(disk: PhotoDisk, send: SendPhoto, now: () => nu
     const u = list.get().find((x) => x.id === id)
     gone.add(id)
     list.set(list.get().filter((x) => x.id !== id))
-    if (u) URL.revokeObjectURL(u.photo)
+    if (u) for (const url of [u.photo, ...u.others]) URL.revokeObjectURL(url)
     void disk.del(id).catch(() => {})
   }
 
@@ -73,7 +73,7 @@ export function createPhotoQueue(disk: PhotoDisk, send: SendPhoto, now: () => nu
       .map((p) => ({ id: p.id, files: [p, ...(p.more ?? [])].map(opened), date: p.date, time: p.time, ask: p.ask! }))
 
   async function add(file: File, date: string, time: string, logIds?: string[], { more, about }: Extra = {}, id: string = crypto.randomUUID()) {
-    list.set([...list.get(), { id, date, time, file, photo: URL.createObjectURL(file), stored: false, failed: false, logIds, more, about }])
+    list.set([...list.get(), { id, date, time, file, photo: URL.createObjectURL(file), others: (more ?? []).map((f) => URL.createObjectURL(f)), stored: false, failed: false, logIds, more, about }])
     // The phone is full: it still goes off now, and the page says to keep the app open.
     const stored = (holding.get(id) ?? Promise.resolve())
       .then(() => packed([file, ...(more ?? [])]))
@@ -102,8 +102,8 @@ export function createPhotoQueue(disk: PhotoDisk, send: SendPhoto, now: () => nu
         const back = saved
           .filter((p) => p.ask === undefined && !known.has(p.id))
           .map((p): Unsent => {
-            const file = opened(p)
-            return { id: p.id, date: p.date, time: p.time, file, photo: URL.createObjectURL(file), stored: true, failed: true, logIds: p.logIds, more: p.more?.map(opened), about: p.about }
+            const [file, ...more] = [p, ...(p.more ?? [])].map(opened)
+            return { id: p.id, date: p.date, time: p.time, file, photo: URL.createObjectURL(file), others: more.map((f) => URL.createObjectURL(f)), stored: true, failed: true, logIds: p.logIds, more, about: p.about }
           })
         if (back.length) list.set([...back, ...list.get()])
         return sendAll(true)

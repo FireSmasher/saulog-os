@@ -63,6 +63,12 @@ export function byMeal<T extends { at: Taken | null }>(pics: T[]): T[][] {
   return out
 }
 
+// Every picture of a meal is kept, and the name of the first one says how many there are, so they
+// are all shown and all deleted: 1305-app-1a2b3c4d-x3.jpg, and next to it ...-x3-2.jpg and ...-x3-3.jpg.
+export const pathOfMeal = (start: string, pictures: number) => `${start}${pictures > 1 ? `-x${pictures}` : ''}.jpg`
+export const picturesOf = (path: string): string[] =>
+  Array.from({ length: Number(/-x([2-8])\.jpg$/.exec(path)?.[1] ?? 1) }, (_, i) => (i ? path.replace(/\.jpg$/, `-${i + 1}.jpg`) : path))
+
 // The day and minute in a stored photo's name: <user>/2027-01-01/1305-app-1a2b3c4d.jpg
 export function takenOf(path: string): Taken {
   const [, date, name = ''] = path.split('/')

@@ -794,7 +794,7 @@ button.list-end {
 }
 
 .news-row > img,
-.news-row > .scan > img {
+.news-row > span > img {
   width: 88px;
   height: 88px;
   flex: none;

@@ -29,6 +29,8 @@ const FOODS: Record<string, [number, number, number, number, number]> = {
 let n = 0
 const demoKept: KeptPhoto[] = []
 let demoToday: string[] = [] // today's breakfast rows, which have a photo
+const CLOSE = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30"><rect width="40" height="30" fill="#fff"/><circle cx="20" cy="15" r="13" fill="#c73"/></svg>')
+const LABEL = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30"><rect width="40" height="30" fill="#476"/><path d="M8 9h24M8 15h24M8 21h14" stroke="#fff" stroke-width="2"/></svg>')
 const PLATE = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30"><rect width="40" height="30" fill="#a98"/><circle cx="20" cy="15" r="12" fill="#fff"/><circle cx="20" cy="15" r="7" fill="#c73"/></svg>')
 function row(date: string, time: string, name: string): FoodLog {
   const [grams, kcal, protein, carb, fat] = FOODS[name]
@@ -84,6 +86,7 @@ export const demoApi: KainApi = {
       const draft = (id: string, own: boolean, time: string, foods: string[], date = today) => ({
         id, own, date, time, since: Date.now(), path: '',
         photo: PLATE,
+        more: foods.length > 2 || !foods.length ? [CLOSE, LABEL] : [],
         rows: foods.map((f) => ({ ...toRow({ ...itemFromRow(row(date, time, f)), gramsGuess: true, source: 'photo' as const }, date, time), id: crypto.randomUUID() })),
       })
       const dinner = draft('own', true, '19:10', ['Chicken breast', 'Rice, cooked', 'Cucumber', 'Mayonnaise'])
@@ -99,7 +102,7 @@ export const demoApi: KainApi = {
       ]
     },
     yes: async (s) => {
-      demoKept.unshift({ id: s.id, path: s.path, photo: s.photo, logs: (s.rows ?? []).map((r) => r.id) })
+      demoKept.unshift({ id: s.id, path: s.path, photo: s.photo, more: s.more, logs: (s.rows ?? []).map((r) => r.id) })
       return { rows: s.rows ?? [], by: 'here' }
     },
     no: async () => true,

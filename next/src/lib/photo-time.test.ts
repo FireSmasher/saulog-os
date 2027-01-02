@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { byMeal, sameMeal, takenAt, takenOf } from './photo-time.ts'
+import { byMeal, sameMeal, takenAt, takenOf, pathOfMeal, picturesOf } from './photo-time.ts'
 
 // The smallest block with a DateTimeOriginal, with `before` bytes of something else in front.
 function picture(when: string, { little = false, before = 30 } = {}) {
@@ -55,4 +55,13 @@ test('the whole table and its close-ups are one meal, in any order of picking', 
   assert.deepEqual(ids(byMeal([p('x', null), p('a', at('13:00'))])), ['ax'])
   assert.deepEqual(ids(byMeal([p('x', null), p('a', at('13:00')), p('d', at('19:00'))])), ['a', 'd', 'x'])
   assert.deepEqual(byMeal([]), [])
+})
+
+test('the first name tells every picture of the meal, and an old photo stays one picture', () => {
+  const three = pathOfMeal('uid/2027-01-01/1305-app-1a2b3c4d', 3)
+  assert.deepEqual(picturesOf(three), [three, 'uid/2027-01-01/1305-app-1a2b3c4d-x3-2.jpg', 'uid/2027-01-01/1305-app-1a2b3c4d-x3-3.jpg'])
+  assert.equal(three, 'uid/2027-01-01/1305-app-1a2b3c4d-x3.jpg')
+  assert.deepEqual(takenOf(three), at('13:05'))
+  const one = pathOfMeal('uid/2027-01-01/1305-9f8e7d6c', 1)
+  assert.deepEqual(picturesOf(one), ['uid/2027-01-01/1305-9f8e7d6c.jpg'])
 })

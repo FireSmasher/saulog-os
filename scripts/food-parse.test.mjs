@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { stripTypeScriptTypes } from 'node:module'
+import { picturesOf } from '../next/src/lib/photo-time.ts'
 
 const files = (globalThis.files = new Map())
 const dir = mkdtempSync(tmpdir() + '/food-parse-')
@@ -116,7 +117,11 @@ test('camera photos: food is sent once as an open question, the rest never leave
   // Whole table and close-up: read together, one question, with the picture of the whole table.
   await look([table, later, close], state, read, same, send, at(65))
   assert.deepEqual(together, [2])
-  assert.deepEqual(sent.map((m) => [m.meal.id[0], m.meal.image]), [['2', table.image]])
+  assert.deepEqual(sent.map((m) => [m.meal.id[0], m.meal.image, m.meal.more]), [['2', table.image, [close.image]]])
+  // Both pictures are kept, and the row names both.
+  const { path } = t.food_photos[0]
+  assert.match(path, /-x2\.jpg$/)
+  assert.deepEqual(picturesOf(path).map((p) => files.has(p)), [true, true])
   await look([later], state, read, same, send, at(90))
   assert.deepEqual(sent.map((m) => m.meal.id[0]), ['2', '4'])
 
@@ -131,7 +136,7 @@ test('camera photos: food is sent once as an open question, the rest never leave
   assert.equal(sent.length, 3)
   assert.deepEqual(t.food_photos.map((r) => [r.user_id, r.time, r.log_ids.length]), [['me', '13:01', 0], ['me', '14:00', 0], ['me', '13:08', 0]])
   assert.match(note(photo(6, 8).id), /\| double 1 7 13:01 /)
-  assert.equal(files.size, 6)
+  assert.equal(files.size, 7)
   assert.equal(t.food_logs.length, 0)
 
   // The model fails on one photo: it comes again next hour, and the others still go through.

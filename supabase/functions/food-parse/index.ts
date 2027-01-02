@@ -8,6 +8,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0'
 import { foodsFromHistory, rowsFromSnap } from '../../../next/src/lib/plate.ts'
 import { COLUMNS, toLog } from '../../../next/src/lib/log-row.ts'
+import { pathOfMeal, picturesOf } from '../../../next/src/lib/photo-time.ts'
 import { doubleOf, lessonsOf, NEAR_MIN, type Lesson, type Near } from '../../../next/src/lib/doubles.ts'
 
 // Public half of the key on his Mac. Not a secret: it can only check, not sign.
@@ -119,16 +120,18 @@ Deno.serve(async (req) => {
     return user_id
   }
   // A food photo his Mac found among his camera photos. The row comes last: it is what the app shows.
-  const cameraMeal = async (m: { id: string; date: string; time: string; image: string; items: unknown }) => {
+  const cameraMeal = async (m: { id: string; date: string; time: string; image: string; more?: string[]; items: unknown }) => {
     const user_id = owner()
     if (!(await saveDraft(m.id, user_id, m.date, m.time, m.items))) {
       await box.remove([`${user_id}/drafts/${m.id}.json`])
       return false
     }
-    const path = `${user_id}/${m.date}/${m.time.replace(':', '')}-${m.id.slice(0, 8)}.jpg`
-    const bytes = Uint8Array.from(atob(m.image), (c) => c.charCodeAt(0))
-    const up = await box.upload(path, bytes, { contentType: 'image/jpeg', upsert: true })
-    if (up.error) throw up.error
+    const images = [m.image, ...(m.more ?? [])]
+    const path = pathOfMeal(`${user_id}/${m.date}/${m.time.replace(':', '')}-${m.id.slice(0, 8)}`, images.length)
+    for (const [i, to] of picturesOf(path).entries()) {
+      const up = await box.upload(to, bytes(images[i]), { contentType: 'image/jpeg', upsert: true })
+      if (up.error) throw up.error
+    }
     const row = await db.from('food_photos').upsert({ id: m.id, user_id, date: m.date, time: m.time, path }, { onConflict: 'id', ignoreDuplicates: true })
     if (row.error) throw row.error
     return true
@@ -161,7 +164,7 @@ Deno.serve(async (req) => {
     }
     if (msg.meal) {
       const m = msg.meal
-      if (!UUID.test(m.id) || !/^\d{4}-\d\d-\d\d$/.test(m.date) || !/^\d\d:\d\d$/.test(m.time) || !m.image || m.image.length > MAX_IMAGE_B64) return json({ error: 'bad_meal' }, 400)
+      if (!UUID.test(m.id) || !/^\d{4}-\d\d-\d\d$/.test(m.date) || !/^\d\d:\d\d$/.test(m.time) || !m.image || (m.more ?? []).length >= MAX_IMAGES || [m.image, ...(m.more ?? [])].some((x) => typeof x !== 'string' || x.length > MAX_IMAGE_B64)) return json({ error: 'bad_meal' }, 400)
       try {
         return json({ sent: await cameraMeal(m) })
       } catch (e) {

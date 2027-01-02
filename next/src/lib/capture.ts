@@ -4,6 +4,7 @@ import { myId, supabase } from './supabase'
 import { toLog, COLUMNS } from './log-row'
 import type { FoodLog } from './day'
 import type { Extra } from './photo-queue'
+import { pathOfMeal, picturesOf } from './photo-time'
 import { saveLesson, type Lesson } from './doubles'
 import { no, yes, type Logged, type SnapDb } from './snap-answer'
 import {
@@ -153,37 +154,38 @@ export async function saveThumb(file: File, date: string, time: string, id: stri
 // app is closed. A food_photos row with no log_ids is open: his own photos log on the next open of
 // the app, the ones his Mac found in his library wait for a Yes. The file name says which is which.
 // The id stays the same when he tries again, so a reply that got lost never logs a meal twice.
-const snapPath = async (id: string, date: string, time: string) => `${await myId()}/${date}/${time.replace(':', '')}-app-${id.slice(0, 8)}.jpg`
-
 export async function snapMeal(file: File, date: string, time: string, id: string, { more = [], about }: Extra = {}): Promise<void> {
-  const photo = await preparePhoto(file)
-  URL.revokeObjectURL(photo.preview)
-  const images = [photo.ai]
-  for (const f of more) images.push((await drawScaled(f, 1024)).toDataURL('image/jpeg', 0.8).split(',')[1]) // one by one: a phone has little memory
-  const path = await snapPath(id, date, time)
-  const up = await supabase.storage.from('meal-photos').upload(path, photo.thumb, { contentType: 'image/jpeg' })
-  if (up.error && !/exists/i.test(up.error.message)) throw up.error // there from the try before
+  const path = pathOfMeal(`${await myId()}/${date}/${time.replace(':', '')}-app-${id.slice(0, 8)}`, 1 + more.length)
+  const images: string[] = []
+  // One by one: a phone has little memory. The row comes last, so it never names a picture that is not there.
+  for (const [i, to] of picturesOf(path).entries()) {
+    const photo = await preparePhoto([file, ...more][i])
+    URL.revokeObjectURL(photo.preview)
+    images.push(photo.ai)
+    const up = await supabase.storage.from('meal-photos').upload(to, photo.thumb, { contentType: 'image/jpeg' })
+    if (up.error && !/exists/i.test(up.error.message)) throw up.error // there from the try before
+  }
   const row = await supabase.from('food_photos').upsert({ id, date, time, path }, { onConflict: 'id', ignoreDuplicates: true })
   if (row.error) throw row.error
-  const { error } = await supabase.functions.invoke('food-parse', { body: { image: photo.ai, images, transcript: about, log: id } })
+  const { error } = await supabase.functions.invoke('food-parse', { body: { image: images[0], images, transcript: about, log: id } })
   if (error) {
     // Nothing to drop: it did arrive, and its meal is logged.
-    if (await dropUnsent(id, path)) throw error
+    if (await dropUnsent(id)) throw error
   }
 }
 
 // false: there was no open row. A photo whose meal is logged stays.
-async function dropUnsent(id: string, path: string): Promise<boolean> {
-  const { data, error } = await supabase.from('food_photos').delete().eq('id', id).eq('log_ids', '{}').select('id')
+async function dropUnsent(id: string): Promise<boolean> {
+  const { data, error } = await supabase.from('food_photos').delete().eq('id', id).eq('log_ids', '{}').select('path')
   if (error) throw error
   if (!data.length) return false
   // Waits: a new try uses the same file name.
-  await supabase.storage.from('meal-photos').remove([path, await draftPath(id)])
+  await supabase.storage.from('meal-photos').remove([...picturesOf(String(data[0].path)), await draftPath(id)])
   return true
 }
 
 // Remove on a photo that shows as not sent: a part of it may have arrived.
-export const unsendSnap = async (id: string, date: string, time: string): Promise<void> => void (await dropUnsent(id, await snapPath(id, date, time)))
+export const unsendSnap = async (id: string): Promise<void> => void (await dropUnsent(id))
 
 // A photo link works for an hour. The same link is given again for 50 minutes, so photos do not
 // reload on every refresh, and then a new one, so a dead link is rare.
@@ -202,7 +204,17 @@ async function photoLinks(paths: string[]): Promise<(string | undefined)[]> {
   })
 }
 
-export type Snap = { id: string; own: boolean; date: string; time: string; since: number; path: string; photo: string; rows: DraftRow[] | null }
+// The link of each meal's main picture, and of its other ones.
+async function mealLinks(paths: string[]): Promise<{ photo: string; more: string[] }[]> {
+  const all = paths.map(picturesOf)
+  const urls = await photoLinks(all.flat())
+  return all.map((a) => {
+    const [photo = '', ...more] = urls.splice(0, a.length)
+    return { photo, more: more.filter((u) => u !== undefined) }
+  })
+}
+
+export type Snap = { id: string; own: boolean; date: string; time: string; since: number; path: string; photo: string; more?: string[]; rows: DraftRow[] | null }
 
 const draftPath = async (id: string) => `${await myId()}/drafts/${id}.json`
 
@@ -218,13 +230,13 @@ export async function openSnaps(): Promise<Snap[]> {
   if (error) throw error
   if (!data?.length) return []
   const box = supabase.storage.from('meal-photos')
-  const photos = await photoLinks(data.map((r) => String(r.path))).catch(() => []) // the question still shows without its photo
+  const photos = await mealLinks(data.map((r) => String(r.path))).catch(() => []) // the question still shows without its photo
   return Promise.all(
     data.map(async (r, i) => {
       const draft = await box.download(await draftPath(String(r.id)))
       return {
         id: String(r.id), own: String(r.path).includes('-app-'), date: String(r.date), time: String(r.time).slice(0, 5), since: Date.parse(String(r.created_at)),
-        path: String(r.path), photo: photos[i] ?? '',
+        path: String(r.path), photo: photos[i]?.photo ?? '', more: photos[i]?.more,
         rows: draft.data ? (JSON.parse(await draft.data.text()) as DraftRow[]) : null,
       }
     }),
@@ -232,7 +244,7 @@ export async function openSnaps(): Promise<Snap[]> {
 }
 
 // The photos he said Yes to, newest first, each with the food rows it belongs to.
-export type KeptPhoto = { id: string; path: string; photo: string; logs: string[] }
+export type KeptPhoto = { id: string; path: string; photo: string; more?: string[]; logs: string[] }
 export async function mealPhotos(from: string, to: string): Promise<KeptPhoto[]> {
   const { data, error } = await supabase
     .from('food_photos')
@@ -245,8 +257,8 @@ export async function mealPhotos(from: string, to: string): Promise<KeptPhoto[]>
     .order('time', { ascending: false })
   if (error) throw error
   if (!data?.length) return []
-  const photos = await photoLinks(data.map((r) => String(r.path)))
-  const list = data.flatMap((r, i) => (photos[i] ? [{ id: String(r.id), path: String(r.path), photo: photos[i], logs: r.log_ids as string[] }] : []))
+  const photos = await mealLinks(data.map((r) => String(r.path)))
+  const list = data.flatMap((r, i) => (photos[i].photo ? [{ id: String(r.id), path: String(r.path), ...photos[i], logs: r.log_ids as string[] }] : []))
   // A later close-up of a meal comes after the photo the meal was read from.
   const later = (p: KeptPhoto) => Number(!p.logs.some((l) => l.slice(0, -2) === p.id.slice(0, -2)))
   return list.sort((a, b) => later(a) - later(b))
@@ -260,7 +272,7 @@ export async function logsBetween(from: string, to: string): Promise<FoodLog[]> 
 }
 
 // What a photo that waits is answered with, see snap-answer.ts.
-const snapDb = (path: string): SnapDb => ({
+const snapDb: SnapDb = {
   logs: async (id) => {
     const { data, error } = await supabase.from('food_photos').select('log_ids').eq('id', id)
     if (error) throw error
@@ -281,16 +293,16 @@ const snapDb = (path: string): SnapDb => ({
     if (error) throw error
     void supabase.storage.from('meal-photos').remove([await draftPath(id)])
   },
-  drop: (id) => dropUnsent(id, path),
-})
+  drop: dropUnsent,
+}
 
 // Yes: the draft becomes his meal. The row ids are fixed, so a second tap is no double.
-export const confirmSnap = (s: Snap, typed: boolean): Promise<Logged> => yes(snapDb(s.path), s.id, s.rows ?? [], typed)
+export const confirmSnap = (s: Snap, typed: boolean): Promise<Logged> => yes(snapDb, s.id, s.rows ?? [], typed)
 // No: the photo, its row and the draft all go. false: its meal is logged already.
-export const dropSnap = (s: Snap): Promise<boolean> => no(snapDb(s.path), s.id)
+export const dropSnap = (s: Snap): Promise<boolean> => no(snapDb, s.id)
 
 // Everything on it is logged already: the photo goes with that meal.
-export const joinSnap = (s: Snap, logs: string[]): Promise<void> => snapDb(s.path).mark(s.id, logs)
+export const joinSnap = (s: Snap, logs: string[]): Promise<void> => snapDb.mark(s.id, logs)
 
 // What he answered about doubles. food-parse reads it with every new photo. One after the other, or
 // two quick answers would miss each other.
@@ -305,5 +317,5 @@ export function learnDouble(l: Lesson): Promise<void> {
 export async function dropPhoto(s: Pick<Snap, 'id' | 'path'>): Promise<void> {
   const { error } = await supabase.from('food_photos').delete().eq('id', s.id)
   if (error) throw error
-  void supabase.storage.from('meal-photos').remove([s.path, await draftPath(s.id)])
+  void supabase.storage.from('meal-photos').remove([...picturesOf(s.path), await draftPath(s.id)])
 }
