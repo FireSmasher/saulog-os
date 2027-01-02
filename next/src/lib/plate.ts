@@ -252,10 +252,21 @@ export function itemFromSaid(foods: Food[], s: Said): PlateItem {
   }
 }
 
+// A food in no list that his Mac looked up. It is still the food he typed.
+export const itemFromEstimate = (i: PlateItem, f: Food): PlateItem => ({
+  ...itemFromFood(f, i.gramsGuess ? f.lastGrams! : i.grams, 'said', i.gramsGuess),
+  key: i.key, said: i.said, from: [...(i.from ?? []), norm(f.name)],
+})
+
+const names = (i: PlateItem) => i.from ?? [norm(i.name)]
+const like = (a: PlateItem) => (b: PlateItem) => names(a).some((n) => names(b).includes(n))
+
 // He changed the text. What was on the plate for the same words stays as he left it: the food, the
 // weight, and off it when he took it off (`gone`). Another weight in the text counts for that food.
+// So does a food the photo put there: typing it says more about it, it is not a second one.
 export function retype(plate: PlateItem[], gone: string[], fresh: PlateItem[]): { items: PlateItem[]; gone: string[] } {
   const old = plate.filter((i) => i.said)
+  const seen = plate.filter((i) => !i.said && i.from) // `from` without `said`: read from the photo
   const off = [...gone]
   const still: string[] = []
   const left = fresh.filter((n) => {
@@ -263,39 +274,40 @@ export function retype(plate: PlateItem[], gone: string[], fresh: PlateItem[]): 
     if (at >= 0) still.push(...off.splice(at, 1))
     return at < 0
   })
-  const take = (match: (o: PlateItem) => boolean) => {
-    const at = old.findIndex(match)
-    return at < 0 ? undefined : old.splice(at, 1)[0]
+  const take = (list: PlateItem[], match: (o: PlateItem) => boolean) => {
+    const at = list.findIndex(match)
+    return at < 0 ? undefined : list.splice(at, 1)[0]
   }
-  const same = left.map((n) => take((o) => o.said === n.said)) // first, so no other line takes it
+  const same = left.map((n) => take(old, (o) => o.said === n.said)) // first, so no other line takes it
   const word = (i: PlateItem) => i.said!.split('|')[0]
   const items = left.map((n, at) => {
     if (same[at]) return same[at]
-    const o = take((x) => word(x) === word(n))
+    const o = take(old, (x) => word(x) === word(n)) ?? take(seen, (x) => like(n)(x.from!.includes(norm(x.name)) ? x : { ...x, from: undefined })) // swapped: only its new name counts
     return o ? { ...o, said: n.said, ...(!n.gramsGuess && { grams: n.grams, gramsGuess: false }) } : n
   })
-  return { items, gone: still }
+  const kept = plate.filter((i) => !i.said && !items.some((n) => n.key === i.key))
+  return { items: [...kept, ...items], gone: still }
 }
 
 export const byHand = (i: PlateItem) => i.fixed || (i.source !== 'said' && i.source !== 'photo')
 
 // The Mac has read the photo. What he did by hand stays, and that food does not come a second time.
-// The rest of what he typed makes way for the reading. `covered`: typed foods the reading
-// does not name. It may call them something else, so they do not come back by themselves: tell him.
-export function addRead(plate: PlateItem[], read: PlateItem[]): { items: PlateItem[]; covered: PlateItem[] } {
-  const names = (i: PlateItem) => i.from ?? [norm(i.name)]
-  const like = (a: PlateItem) => (b: PlateItem) => names(a).some((n) => names(b).includes(n))
+// The rest makes way for the reading, but grams he typed count. `left`: foods the reading does not
+// name. It may call them something else, so they do not come back by themselves: tell him.
+export function addRead(plate: PlateItem[], read: PlateItem[]): { items: PlateItem[]; left: PlateItem[] } {
   const his = plate.filter(byHand)
-  const left = [...his]
-  const typed = plate.filter((i) => i.said && !byHand(i))
+  const open = [...his]
+  const rest = plate.filter((i) => !byHand(i))
   const fresh = read.flatMap((r) => {
-    const mine = left.findIndex(like(r))
-    if (mine >= 0) return left.splice(mine, 1), []
-    const at = typed.findIndex(like(r))
-    return at < 0 ? [r] : [{ ...r, said: typed.splice(at, 1)[0].said }]
+    const mine = open.findIndex(like(r))
+    if (mine >= 0) return open.splice(mine, 1), []
+    const at = rest.findIndex(like(r))
+    if (at < 0) return [r]
+    const [{ said, grams, gramsGuess }] = rest.splice(at, 1)
+    return [{ ...r, said, ...(said && !gramsGuess && { grams, gramsGuess }) }]
   })
-  const twin = (i: PlateItem) => his.some(like(i)) // the same food twice, he fixed one
-  return { items: [...his, ...typed.filter(twin), ...fresh], covered: typed.filter((i) => !twin(i)) }
+  const twin = (i: PlateItem) => !!i.said && his.some(like(i)) // the same food typed twice, he fixed one
+  return { items: [...his, ...rest.filter(twin), ...fresh], left: rest.filter((i) => !twin(i)) }
 }
 
 // One food read by the AI. A match in his foods wins over the AI's estimate. `strict` is for

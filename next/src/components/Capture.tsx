@@ -7,6 +7,7 @@ import { localDate, localTime, fmt, gramsLabel, habits, SLOTS, slotOf, type Food
 import {
   findBarcode,
   foodsFromHistory,
+  itemFromEstimate,
   itemFromFood,
   itemFromRow,
   itemFromSaid,
@@ -179,22 +180,21 @@ export function Capture({ mode, snap, backdrop, onSnap, history, usual, onUsual,
   async function draft(nextTranscript: string, nextPhoto: Photo | null) {
     drafted.current = nextTranscript
     const all = [...mine, ...(await loadLibrary())]
-    const { items: said, gone: still } = retype(now.current, gone.current, parseSpoken(nextTranscript).map((s) => itemFromSaid(all, s)))
+    const { items: plate, gone: still } = retype(now.current, gone.current, parseSpoken(nextTranscript).map((s) => itemFromSaid(all, s)))
     gone.current = still
-    const kept = now.current.filter((i) => !i.said)
-    setItems([...kept, ...said])
-    if (!nextPhoto) return lookUp(said.filter((i) => i.unmatched && !asked.current.has(i.key)))
+    setItems(plate)
+    if (!nextPhoto) return lookUp(plate.filter((i) => i.unmatched && !asked.current.has(i.key)))
     setBusy(true)
     setStatus('Reading your photo')
-    const res = await askAi(all, nextPhoto, nextTranscript, [...kept, ...said].filter(byHand).map((i) => `${i.name} ${i.grams} g`))
+    const res = await askAi(all, nextPhoto, nextTranscript, plate.filter(byHand).map((i) => `${i.name} ${i.grams} g`))
     setBusy(false)
     if ('error' in res) {
       return setStatus(`${whyNot(res.error)} Say or type the foods and grams.`)
     }
     if (!res.items.length) return setStatus('No food found. Say or type it.')
-    const { items: next, covered } = addRead(now.current, res.items)
-    setStatus(covered.length ? `The photo took the place of ${covered.map((i) => i.name).join(', ')}. Missing? Search it below.` : '')
-    gone.current.push(...covered.map((i) => i.said!))
+    const { items: next, left } = addRead(now.current, res.items)
+    setStatus(left.length ? `The photo took the place of ${left.map((i) => i.name).join(', ')}. Missing? Search it below.` : '')
+    gone.current.push(...left.flatMap((i) => i.said ?? []))
     setItems(next)
   }
 
@@ -212,7 +212,7 @@ export function Capture({ mode, snap, backdrop, onSnap, history, usual, onUsual,
         error = f.error
         continue
       }
-      setItems((list) => list.map((i) => (i.key === u.key && i.unmatched ? { ...itemFromFood(f, i.gramsGuess ? f.lastGrams! : i.grams, 'said', i.gramsGuess), key: i.key, said: i.said } : i)))
+      setItems((list) => list.map((i) => (i.key === u.key && i.unmatched ? itemFromEstimate(i, f) : i)))
     }
     if (asked.current.size) return // a later one is still at it
     setBusy(false)

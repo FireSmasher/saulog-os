@@ -11,6 +11,7 @@ import { itemFromRow, part, remembered, rowsFromSnap,
   parseSpoken,
   retype,
   addRead,
+  itemFromEstimate,
   plateTotals,
   search,
   ownFood,
@@ -117,11 +118,45 @@ test('the photo adds to what he typed, it never doubles or undoes his own fix', 
   assert.deepEqual(names(retype([after], [], typed('200 g taro cake, 50 g durian')).items), ['Taro cake 250', 'durian 50'])
   // The photo calls it something else: it stands for his words, they do not come back as a second food.
   const other = addRead([rice], [read('Yam pie', 180)])
-  assert.deepEqual([names(other.items), names(other.covered)], [['Yam pie 180'], ['taro cake 200']])
+  assert.deepEqual([names(other.items), names(other.left)], [['Yam pie 180'], ['taro cake 200']])
   // The same food twice, one of them fixed: the other one stays.
   const [a, b] = typed('200 g taro cake, 90 g taro cake')
   assert.deepEqual(names(addRead([{ ...a, fixed: true }, b], []).items), ['taro cake 200', 'taro cake 90'])
   assert.equal(addRead([{ ...rice, source: 'search', said: undefined }], []).items.length, 1)
+})
+
+test('a food the photo put on the plate is not there twice once he types it too', () => {
+  const typed = (t: string) => parseSpoken(t).map((s) => itemFromSaid(lib, s))
+  const read = (name: string, grams: number) => itemFromAi(lib, { name, grams, grams_said: false, kcal_100g: 130, protein_100g: 3, carb_100g: 28, fat_100g: 0.3, seen_in_photo: true })
+  const names = (l: { name: string; grams: number }[]) => l.map((i) => `${i.name} ${i.grams}`)
+  const cake = read('Taro cake', 180)
+  // He set the photo's weight by hand, then types it with another food. With and without it in the next reading.
+  const { items } = retype([{ ...cake, grams: 200, fixed: true }], [], typed('200 g taro cake, 50 g durian'))
+  assert.deepEqual(names(items), ['Taro cake 200', 'durian 50'])
+  assert.deepEqual(names(addRead(items, [read('Taro cake', 170), read('Durian', 50)]).items), ['Taro cake 200', 'Durian 50'])
+  assert.deepEqual(names(addRead(items, [read('Durian', 50)]).items), ['Taro cake 200', 'Durian 50'])
+  // The Mac is off: the weight he types counts for the food of the photo. Without a weight the photo's stays.
+  assert.deepEqual(names(retype([cake], [], typed('200 g taro cake')).items), ['Taro cake 200'])
+  assert.deepEqual(names(retype([cake], [], typed('taro cake')).items), ['Taro cake 180'])
+  // Typed twice is two. One he searched himself is his own, next to it.
+  assert.equal(retype([cake], [], typed('200 g taro cake, 90 g taro cake')).items.length, 2)
+  const { from: _, ...picked } = cake
+  assert.equal(retype([{ ...picked, source: 'search' }], [], typed('200 g taro cake')).items.length, 2)
+  // He swapped the photo's food. Typing the old name is a new food, typing the new name is not.
+  const swap = { ...cake, name: 'Durian', fixed: true }
+  const both = retype([swap], [], typed('90 g taro cake')).items
+  assert.deepEqual(names(both), ['Durian 180', 'taro cake 90'])
+  assert.deepEqual(names(addRead(both, [read('Taro cake', 180)]).items), ['Durian 180', 'taro cake 90'])
+  assert.deepEqual(names(retype([swap], [], typed('90 g durian')).items), ['Durian 90'])
+  // Grams he typed win over the reading.
+  assert.deepEqual(names(addRead(typed('200 g taro cake'), [read('Taro cake', 150)]).items), ['Taro cake 200'])
+  // A food the second reading misses is named.
+  assert.deepEqual(names(addRead([cake, read('Kimchi', 50)], [read('Taro cake', 180)]).left), ['Kimchi 50'])
+  // Looked up by his Mac, then swapped for another food: still the food he typed.
+  const [durian] = typed('100 g durian')
+  const found = itemFromEstimate(durian, { name: 'Durian fruit', kcal: 147, protein: 1, carb: 27, fat: 5, lastGrams: 200, guess: true })
+  assert.deepEqual([found.key, found.grams, found.unmatched], [durian.key, 100, undefined])
+  assert.deepEqual(names(addRead([{ ...found, name: 'Ice cream', fixed: true }], [read('Durian', 90)]).items), ['Ice cream 100'])
 })
 
 test('barcode variants and lookup', () => {
