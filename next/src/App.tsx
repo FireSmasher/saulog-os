@@ -61,9 +61,6 @@ function SignIn() {
   return (
     <form className="card" onSubmit={submit}>
       <h2 className="card-title">Sign in</h2>
-      <p className="small muted" style={{ margin: 0 }}>
-        Same email and password as the old app.
-      </p>
       <label className="field">
         Email
         <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />

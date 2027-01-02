@@ -1041,7 +1041,7 @@ Review fixes done, pushed as 927ea1a (31 Dec): pull to close is off while there 
 - `lib/evening.ts`, `lib/step-weight.ts`, the functions `push-daily` and `health-ingest` (never deployed), `supabase/next-cron.sql`, unused CSS, 34 `.bak` files.
 
 ### Left on purpose
-- `median` twice (sharing it means a new deploy of `nudge`), `html5-qrcode` (Safari on iPhone has no barcode reader of its own), the old app at the root.
+- `median` twice (sharing it means a new deploy of `nudge`), `html5-qrcode` (Safari on iPhone has no barcode reader of its own).
 - The finder looks back 24 hours. A Mac that is off longer misses camera photos; the dashboard card says so. Changing it needs a new Swift build and a new Photos permission.
 - One meal the server can never save holds up the ones behind it. The card "waits over an hour" shows it.
 
@@ -1061,3 +1061,11 @@ Review fixes done, pushed as 927ea1a (31 Dec): pull to close is off while there 
 - The back arrow returns to where he came from: today, the month or the streak page. Days older than `HISTORY_DAYS` come from the server (`past`).
 - Hidden on a past day, because it belongs to now: new photos, usual foods, "Log without a photo". After he adds a picture there, the page goes to today, where he sees it being sent. A picture without a time suggests the day he looks at.
 - Tested in the demo at iPhone size: change, delete, Undo and copy on a past day, an old day, an empty day, light and dark. Not yet on his iPhone.
+
+## UPDATE 2 Jan 2027: the old app is offline
+
+- Edwin: "Take it offline". Gone from the root: `app.js`, `config.js`, `workouts.json`, `wger_exercises.json`, `fonts/`, `scripts/build_wger_cache.py`, and the link in Settings. Full copy outside the repo: `~/Documents/Agents/Sevro/ops/saulog-os-audit/archive-2027-01-02/old-app-root/`.
+- `foods.json` and `germany_foods.json` stay at the root: `next/vite.config.ts` builds the food library from them.
+- The root keeps `index.html` (leads to `next/`, also from `?old=1`), `sw.js`, `manifest.json` and `icon.png`. Do not remove them: an icon on the home screen can start at the root, and `sw.js` opens it without internet. It removes only the files the old app stored (`food-tracker-` caches). What the old app saved on a phone (IndexedDB `food-tracker`) is not touched.
+- Quarters has no screen anymore. Its rows are in Supabase `quarters_logs` and in every backup.
+- Tested in Chrome: old worker first, then the new files, the old link, and no server at all.

@@ -52,9 +52,6 @@ export function Settings({ email, onSignOut }: { email?: string; onSignOut: () =
             Sign out
           </button>
         </div>
-        <a className="link-btn" href="../?old=1">
-          Quarters and old app
-        </a>
       </div>
     </section>
   )

@@ -1,5 +1,5 @@
 // Saulog OS (next) service worker. vite.config.ts fills in VERSION and ASSETS at build time.
-// Scope is /saulog-os/next/ only, so the old app's worker at the root is never touched.
+// Scope is /saulog-os/next/ only. The small worker at the root only opens this app.
 const VERSION = '__VERSION__'
 const PREFIX = 'saulog-next-'
 const CACHE = PREFIX + VERSION

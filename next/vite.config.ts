@@ -60,7 +60,7 @@ function serviceWorker(): Plugin {
   }
 }
 
-// The food library the old app ships (foods.json, germany_foods.json at the repo root),
+// The food library (foods.json, germany_foods.json at the repo root),
 // merged into one compact file: [name, kcal, protein, carb, fat, barcode] per 100 g.
 // Same in dev (served by the dev server) and build (emitted, so the worker caches it).
 function foodLibrary(): Plugin {

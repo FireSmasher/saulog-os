@@ -3,7 +3,7 @@
 
 This is the Nippard -> Kain direction of the targets sync: run it whenever Nippard's
 own numbers change (e.g. after a recalibration), and every phone that's signed in
-picks up the new targets next time it's online (see syncTargets() in app.js). Nothing
+picks up the new targets next time it's online. Nothing
 calls this automatically — it's on-demand, same as query-logs.py.
 
 Usage:

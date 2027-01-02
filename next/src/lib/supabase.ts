@@ -1,15 +1,12 @@
 import { createClient } from '@supabase/supabase-js'
 import { guardFetch } from './guard-fetch'
 
-// Same project and key as the old app (config.js). The publishable key is meant to be
-// public; Row Level Security in supabase/schema.sql is what keeps each user's rows private.
+// The publishable key is meant to be public; Row Level Security in supabase/schema.sql is
+// what keeps each user's rows private.
 // Never put a service_role key in this app.
 export const SUPABASE_URL = 'https://dmyelqbeifdirjpqvhsl.supabase.co'
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_oaRcQ24PWSG56ntbdGBDWg_mIeCcul8'
 
-// This app keeps its own session (storage key below). It never reuses the old app's
-// 'sb_session' tokens: Supabase rotates refresh tokens, so sharing one would sign the
-// old app out.
 export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: {
     persistSession: true,
@@ -20,7 +17,7 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   global: { fetch: guardFetch(SUPABASE_PUBLISHABLE_KEY) },
 })
 
-// The old app (same site) remembers the email it signed in with. Reading it only
+// The old app (gone since 2 Jan 2027) left the email it signed in with. Reading it only
 // fills in the email box; no token is touched.
 export function rememberedEmail(): string {
   try {
