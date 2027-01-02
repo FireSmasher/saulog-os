@@ -192,3 +192,30 @@ test('no connection: the Mac asks again, a refusal it does not repeat', async ()
     globalThis.fetch = real
   }
 })
+
+test('a model that is not running is no try, a bad answer is: then he is told', async () => {
+  const { handle } = await import('./food-worker.mjs')
+  const job = { id: 'a', log: true, image: 'x' }, failed = {}, sent = []
+  const send = async (m) => sent.push(m)
+  const off = async () => { throw new TypeError('fetch failed') }
+  for (let i = 0; i < 9; i++) await assert.rejects(handle(job, failed, off, null, send))
+  const bad = async () => { throw new SyntaxError('no JSON') }
+  await assert.rejects(handle(job, failed, bad, null, send))
+  await assert.rejects(handle(job, failed, bad, null, send))
+  assert.deepEqual([sent, failed], [[], { a: 2 }])
+  await handle(job, failed, bad, null, send)
+  assert.match(sent[0].error, /no JSON/)
+  await handle({ id: 'b', image: 'x' }, failed, off, null, send) // he is looking at the app: told at once
+  assert.equal(sent[1].done, 'b')
+})
+
+test('the Mac was off for more than a day: the days nobody looked at are kept for a week', async () => {
+  const { gapOf } = await import('./food-photos.mjs')
+  const H = 3600_000, now = 1000 * H
+  assert.equal(gapOf({ seen: {} }, now), undefined)
+  assert.equal(gapOf({ ran: now - 20 * H }, now), undefined)
+  const gap = gapOf({ ran: now - 40 * H }, now)
+  assert.deepEqual(gap, { from: now - 40 * H, to: now - 24 * H })
+  assert.deepEqual(gapOf({ ran: now, gap }, now + H), gap)
+  assert.equal(gapOf({ ran: now + 200 * H, gap }, now + 200 * H), undefined)
+})

@@ -48,6 +48,14 @@ export async function look(photos, state, read, check, send, now = Date.now(), s
   }
 }
 
+// The finder hands over the last 24 hours. Was the Mac off for longer, then the photos in between
+// were never looked at, and he has to know (saulog_os_backup.py tells him). Kept for a week.
+export function gapOf(state, now) {
+  const from24 = now - 24 * 3600_000
+  if (state.ran < from24) return { from: state.ran, to: from24 }
+  return now - state.gap?.to < 7 * 86400_000 ? state.gap : undefined
+}
+
 if (process.argv[2] === 'run') {
   let state = { seen: {} }
   try {
@@ -55,6 +63,8 @@ if (process.argv[2] === 'run') {
   } catch (e) {
     if (e.code !== 'ENOENT') throw e
   }
+  const start = Date.now()
+  const gap = gapOf(state, start)
   const photos = []
   for await (const line of createInterface({ input: process.stdin })) {
     try {
@@ -66,7 +76,7 @@ if (process.argv[2] === 'run') {
   const save = () => {
     const seen = Object.fromEntries(Object.entries(state.seen).filter(([, ms]) => Date.now() - ms < 3 * 86400_000))
     const tries = Object.fromEntries(Object.entries(state.tries).filter(([id]) => photos.some((p) => p.id === id)))
-    writeFileSync(new URL(FILE + '.tmp'), JSON.stringify({ seen, tries }))
+    writeFileSync(new URL(FILE + '.tmp'), JSON.stringify({ seen, tries, gap, ran: start }))
     renameSync(new URL(FILE + '.tmp'), FILE)
   }
   await look(photos, state, readMeal, compare, call, Date.now(), save)

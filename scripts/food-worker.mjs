@@ -1,7 +1,7 @@
 // Runs on Edwin's Mac: waits for a meal from the app, reads it with a local Ollama model,
 // sends back foods and grams. Only calls out, opens no port.
 // launchd cannot read Documents, so the running copy is in ~/Library/Application Support/saulog-food.
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { sign } from 'node:crypto'
 import { homedir } from 'node:os'
 import { pathToFileURL } from 'node:url'
@@ -178,18 +178,25 @@ async function post(msg) {
   return res.json()
 }
 
+// A meal photo stays in the queue, so a slow or broken answer is no "no food found": three tries.
+// A model that is not running says nothing about the photo, so that is no try at all.
+export async function handle(job, failed, read = readMeal, check = compare, send = call) {
+  const out = await read({ ...job, firstIsMain: true }).catch((e) => ({ error: String(e), off: e.message === 'fetch failed' }))
+  if (job.log && out.error && (out.off || (failed[job.id] = (failed[job.id] ?? 0) + 1) < 3)) throw new Error('not read yet: ' + out.error)
+  if (job.log && out.items) out.items = await check(out.items, job.images?.length ? job.images : [job.image], { id: job.id })
+  await send({ done: job.id, log: job.log, model: MODEL, ...out })
+  return out
+}
+
 if (process.argv[2] === 'run' && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const failed = {}
   for (;;) {
     try {
       const job = await call({ next: true })
+      writeFileSync(new globalThis.URL('./worker-ok', import.meta.url), '') // its time: the last answer from the server, see saulog_os_backup.py
       if (!job.id) continue
       const t = Date.now()
-      const out = await readMeal({ ...job, firstIsMain: true }).catch((e) => ({ error: String(e) }))
-      // A meal photo stays in the queue, so a slow model is no "no food found". Three tries.
-      if (job.log && out.error && (failed[job.id] = (failed[job.id] ?? 0) + 1) < 3) throw new Error(out.error)
-      if (job.log && out.items) out.items = await compare(out.items, job.images?.length ? job.images : [job.image], { id: job.id })
-      await call({ done: job.id, log: job.log, model: MODEL, ...out })
+      const out = await handle(job, failed)
       console.log(new Date().toISOString(), out.error ?? out.items.length + ' foods', Date.now() - t + ' ms')
     } catch (e) {
       console.error(new Date().toISOString(), String(e), e.cause?.code ?? '')
