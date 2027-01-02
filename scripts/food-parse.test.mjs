@@ -1,7 +1,7 @@
 // node --test scripts/food-parse.test.mjs   Function and Mac key together, with stand-in storage, sign-in and model.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { stripTypeScriptTypes } from 'node:module'
@@ -148,4 +148,31 @@ test('camera photos: food is sent once as an open question, the rest never leave
   files.set('me/doubles/1-a.json', { d: JSON.stringify([{ name: 'Rice', as: 'Rice', apart: 9, same: true, at: 1 }]), t: '' })
   const told = await (await mac({ before: { id: bad.id, date: '2026-12-29', time: '16:20' } })).json()
   assert.deepEqual(told.lessons.map((l) => l.name), ['Rice'])
+})
+
+test('no connection: the Mac asks again, a refusal it does not repeat', async () => {
+  const home = process.env.HOME, real = globalThis.fetch
+  const own = dir + '/Library/Application Support/saulog-food'
+  mkdirSync(own, { recursive: true })
+  writeFileSync(own + '/worker.pem', privateKey.export({ type: 'pkcs8', format: 'pem' }))
+  process.env.HOME = dir
+  let tries = 0
+  const line = (gaps, status = 200) => ((tries = 0), (globalThis.fetch = async () => {
+    if (tries++ < gaps) throw new TypeError('fetch failed')
+    return Response.json({ ok: true }, { status })
+  }))
+  try {
+    const { call } = await import('./food-worker.mjs?retry')
+    line(2)
+    assert.deepEqual([await call({ next: true }, 1), tries], [{ ok: true }, 3])
+    line(9)
+    await assert.rejects(call({ next: true }, 1), /fetch failed/)
+    assert.equal(tries, 3)
+    line(0, 502)
+    await assert.rejects(call({ next: true }, 1), /supabase 502/)
+    assert.equal(tries, 1)
+  } finally {
+    process.env.HOME = home
+    globalThis.fetch = real
+  }
 })

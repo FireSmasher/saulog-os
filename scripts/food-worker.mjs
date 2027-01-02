@@ -150,7 +150,19 @@ export async function compare(items, photos, meal) {
 
 const keyFile = homedir() + '/Library/Application Support/saulog-food/worker.pem'
 
-export async function call(msg) {
+// No connection (a busy Mac, a short gap in the wifi): twice more. The server can get each message twice.
+export async function call(msg, wait = 5_000) {
+  for (let left = 2; ; left--) {
+    try {
+      return await post(msg)
+    } catch (e) {
+      if (e.message !== 'fetch failed' || !left) throw e
+      await new Promise((r) => setTimeout(r, wait))
+    }
+  }
+}
+
+async function post(msg) {
   const body = JSON.stringify(msg)
   const ts = String(Date.now())
   const res = await fetch(URL, {

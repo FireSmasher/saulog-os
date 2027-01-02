@@ -1000,6 +1000,7 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 ### LIVE since 2 Jan 2027, 09:40
 - App: commit 8b6334d on Pages. `food-parse`: deployed, read back identical to `bundled.ts` of that commit. Undo: paste `bundled.ts` of 47112a8.
 - Mac: new worker runs, new finder installed. Undo: `~/Library/Application Support/saulog-food/bak-2027-01-02/`.
-- The rebuilt finder needs the macOS Photos permission once more (only Edwin presses it). Until then `photos.log` gets no new lines; `Photos not allowed` there means it was refused: System Settings, Privacy & Security, Photos.
-- Checked: tests 213 + 4, tsc, the demo at phone width, and the live server answering the Mac's `before` question with real foods. Not yet seen: a real double asked in the live app, and the new finder on a real day.
+- Edwin allowed Photos for the rebuilt finder (10:24). A new build of it asks again; `Photos not allowed` in `photos.log` means it was refused: System Settings, Privacy & Security, Photos.
+- `fetch failed` in the logs was no connection to the server while the Mac was very busy, not the model. `call` in `food-worker.mjs` now tries three times.
+- Checked: tests 213 + 5, tsc, the demo at phone width, and the live server answering the Mac's `before` question with real foods. Not yet seen: a real double asked in the live app, and the new finder on a real day.
 - Photos found before 09:40 were read the old way, so their questions carry no double check.
