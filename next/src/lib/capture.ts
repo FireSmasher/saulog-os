@@ -150,12 +150,14 @@ export async function saveThumb(file: File, date: string, time: string, id: stri
 
 // ---------- Snap and forget ----------
 
+const appName = (id: string, time: string) => `${time.replace(':', '')}-app-${id.slice(0, 8)}`
+
 // Sends the photo off and returns. His Mac reads it and food-parse saves a draft, also when the
 // app is closed. A food_photos row with no log_ids is open: his own photos log on the next open of
 // the app, the ones his Mac found in his library wait for a Yes. The file name says which is which.
 // The id stays the same when he tries again, so a reply that got lost never logs a meal twice.
 export async function snapMeal(file: File, date: string, time: string, id: string, { more = [], about }: Extra = {}): Promise<void> {
-  const path = pathOfMeal(`${await myId()}/${date}/${time.replace(':', '')}-app-${id.slice(0, 8)}`, 1 + more.length)
+  const path = pathOfMeal(`${await myId()}/${date}/${appName(id, time)}`, 1 + more.length)
   const images: string[] = []
   // One by one: a phone has little memory. The row comes last, so it never names a picture that is not there.
   for (const [i, to] of picturesOf(path).entries()) {
@@ -185,7 +187,18 @@ async function dropUnsent(id: string): Promise<boolean> {
 }
 
 // Remove on a photo that shows as not sent: a part of it may have arrived.
-export const unsendSnap = async (id: string): Promise<void> => void (await dropUnsent(id))
+export async function unsendSnap({ id, date, time }: { id: string; date: string; time: string }): Promise<void> {
+  if (await dropUnsent(id)) return
+  const row = await supabase.from('food_photos').select('id').eq('id', id)
+  if (row.error) throw row.error
+  if (row.data.length) return // its meal is logged, so its pictures stay
+  // Cut off between the pictures and the row: only the pictures are there.
+  const box = supabase.storage.from('meal-photos')
+  const dir = `${await myId()}/${date}`
+  const left = await box.list(dir, { search: appName(id, time) })
+  if (left.error) throw left.error
+  if (left.data.length) await box.remove(left.data.map((f) => `${dir}/${f.name}`))
+}
 
 // A photo link works for an hour. The same link is given again for 50 minutes, so photos do not
 // reload on every refresh, and then a new one, so a dead link is rare.

@@ -148,7 +148,7 @@ export function foodDb(uid: string): FoodDb {
       if (error) throw error
     },
     pic: async (p) => (await mine(), dropPhoto(p)),
-    unsend: async (s) => (await mine(), unsendSnap(s.id)),
+    unsend: async (s) => (await mine(), unsendSnap(s)),
   }
 }
 

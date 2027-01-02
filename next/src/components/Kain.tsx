@@ -891,9 +891,9 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
       flushSync(show)
     })
   }
-  // Also a close-up that came later and joined the meal.
+  // Also a close-up that came later and joined the meal. By id: a link gets renewed while the page is open.
   const picturesFor = ({ pic, logs = [] }: Open) =>
-    pic ? [...new Set([pic, ...kept.filter((p) => logs.some((l) => p.logs.includes(l.id)))].flatMap((p) => [p.photo, ...(p.more ?? [])]))].filter(Boolean) : []
+    pic ? [pic, ...kept.filter((p) => p.id !== pic.id && logs.some((l) => p.logs.includes(l.id)))].flatMap((p) => [p.photo, ...(p.more ?? [])]).filter(Boolean) : []
   const over = kcalTarget > 0 && view.eaten.kcal > kcalTarget
   const proteinDone = proteinTarget > 0 && view.eaten.protein >= proteinTarget
   const strip = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6))
