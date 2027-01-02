@@ -1027,6 +1027,9 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 - App closed halfway: a picture on the Add sheet comes back, a delete goes through, a food tapped at midnight lands on the right day.
 - A food or weight the server refuses is said, and the ones after it still go.
 - Doubles: when the Mac and his earlier answers disagree, he is asked. Two taps no longer teach it for good.
+- Every picture of a meal is kept and shown under its guess (Edwin: "you can also show multiple pictures under one asumption making sure that everything is there"). No database change: the main file's name ends in `-x3` when there are 3, the others are next to it as `-x3-2.jpg`, `-x3-3.jpg` (`pathOfMeal`, `picturesOf` in `photo-time.ts`). Close-ups of meals before this were never kept.
+- "Your year in food" shows on 31 December only (Edwin: "get rid of the permamnent your year in food").
+- Photos added to typed foods join them (`addRead` in `plate.ts`): nothing he fixed by hand is doubled, and the app says which foods a photo replaced. Left, small: a typed food he removed can come back, visibly, when a photo is added after it.
 - Mac: a model that does not run is not a failed try of a photo. `worker-ok` is the sign of life of the worker, `photos-seen.json` that of the finder.
 
 ### When something stops, how he finds out
