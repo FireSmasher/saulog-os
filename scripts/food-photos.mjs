@@ -11,22 +11,29 @@ const MAX_PHOTOS = 8
 // Food photos less than 20 minutes apart are one meal: the whole table and the close-ups are read
 // together, and the one that shows the most is sent. A meal waits until 20 minutes after its last
 // photo, so a close-up that comes later is not missed: what is not in `seen` comes again next hour.
-export async function look(photos, state, read, check, send, now = Date.now()) {
+// A photo that could not be read holds its meal back, five times at most: half a meal would become two.
+export async function look(photos, state, read, check, send, now = Date.now(), save = () => {}) {
+  const tries = (state.tries ??= {})
+  const held = []
   const near = (a, b) => Math.abs(a - b) < SAME_MEAL_MS
   const meals = []
   for (const p of [...photos].sort((a, b) => a.ms - b.ms)) {
     if (state.seen[p.id]) continue
     try {
       const { items } = await read({ image: p.image })
+      delete tries[p.id]
       if (!items.length) state.seen[p.id] = p.ms
       else if (near(meals.at(-1)?.at(-1).ms, p.ms)) meals.at(-1).push({ ...p, items })
       else meals.push([{ ...p, items }])
     } catch (e) {
       console.error(new Date().toISOString(), 'will try again:', e.message, e.cause?.code ?? '') // not marked as seen
+      tries[p.id] = (tries[p.id] ?? 0) + 1
+      if (tries[p.id] < 5) held.push(p.ms)
     }
   }
   // More than fit: the next ones are a meal of their own, compared with the first.
-  const parts = meals.filter((m) => !near(m.at(-1).ms, now)).flatMap((m) => Array.from({ length: Math.ceil(m.length / MAX_PHOTOS) }, (_, i) => m.slice(i * MAX_PHOTOS, (i + 1) * MAX_PHOTOS)))
+  const ready = meals.filter((m) => !near(m.at(-1).ms, now) && !m.some((p) => held.some((ms) => near(p.ms, ms))))
+  const parts = ready.flatMap((m) => Array.from({ length: Math.ceil(m.length / MAX_PHOTOS) }, (_, i) => m.slice(i * MAX_PHOTOS, (i + 1) * MAX_PHOTOS)))
   for (const part of parts) {
     try {
       const { items, main } = part.length > 1 ? await read({ images: part.map((p) => p.image), alone: part.map((p) => p.items) }) : { items: part[0].items, main: 0 }
@@ -34,6 +41,7 @@ export async function look(photos, state, read, check, send, now = Date.now()) {
       const checked = await check(items, part.map((p) => p.image), { id, date, time })
       await send({ meal: { id, date, time, image: part[main].image, items: checked } })
       for (const p of part) state.seen[p.id] = p.ms
+      save() // stopped halfway: what is sent is not sent again
     } catch (e) {
       console.error(new Date().toISOString(), 'will try again:', e.message, e.cause?.code ?? '')
     }
@@ -55,9 +63,12 @@ if (process.argv[2] === 'run') {
       console.error(new Date().toISOString(), 'bad line:', e.message)
     }
   }
-  await look(photos, state, readMeal, compare, call)
-  const recent = (ms) => Date.now() - ms < 3 * 86400_000
-  const seen = Object.fromEntries(Object.entries(state.seen).filter(([, ms]) => recent(ms)))
-  writeFileSync(new URL(FILE + '.tmp'), JSON.stringify({ seen }))
-  renameSync(new URL(FILE + '.tmp'), FILE)
+  const save = () => {
+    const seen = Object.fromEntries(Object.entries(state.seen).filter(([, ms]) => Date.now() - ms < 3 * 86400_000))
+    const tries = Object.fromEntries(Object.entries(state.tries).filter(([id]) => photos.some((p) => p.id === id)))
+    writeFileSync(new URL(FILE + '.tmp'), JSON.stringify({ seen, tries }))
+    renameSync(new URL(FILE + '.tmp'), FILE)
+  }
+  await look(photos, state, readMeal, compare, call, Date.now(), save)
+  save()
 }

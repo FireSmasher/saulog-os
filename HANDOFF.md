@@ -990,7 +990,7 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 - Edwin: "make it smart that some pictures are over all and some pictures are very close pictures for better clarity", and "I need the system to be self learning that when its multiple pictures it checks if its actually double or just a close up picture, if not sure then ask in the app, all the time this needs to happen".
 - One meal, several pictures: each one is read alone first, then all together. The photo with the most different foods open on it is the meal's photo, close-ups give names and weights. The Mac finder groups photos less than 20 minutes apart and waits 20 minutes after the last one.
 - Doubles, for every photo from the app and from the Mac: `scripts/food-worker.mjs` (`findTwice`, `findDoubles`, `compare`) asks the server for foods within 180 minutes, their photos and his earlier answers (`{before}` message), and the local model says same, new or unsure per food. `next/src/lib/doubles.ts` decides, in the server and in the app: left out by itself only when the model says same, the names match, both have a picture and they are at most 30 minutes apart, or when his last two answers on these foods agree. Everything else with the same name becomes a question in Kain. If the check fails, same names nearby still become a question.
-- The decision travels in the `notes` of the draft row and is removed before the row is logged. Left out foods are named in a message with "Add it".
+- The decision travels in the `notes` of the draft row and is removed before the row is logged. Left out foods are named in a line on the food page with "OK" and "Add it".
 - Learning: each answer goes to `<user id>/doubles/` in the `meal-photos` bucket, last 200. The storage rules let the app add and delete files, not overwrite them, so each save writes a new file with all answers and then removes the ones it read.
 - App: "Add pictures from your photos" uses the time inside the picture (EXIF). A sheet before Send: turn, close-ups, day and time, what it is, restaurant. New: a camera photo now waits for one tap on Send; closed before that, it is not kept.
 - Finder (`main.swift`): date and time come from the picture too, so a meal on a trip is not shifted to the Mac's time zone.
@@ -1004,3 +1004,13 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 - `fetch failed` in the logs was no connection to the server while the Mac was very busy, not the model. `call` in `food-worker.mjs` now tries three times.
 - Checked: tests 213 + 5, tsc, the demo at phone width, and the live server answering the Mac's `before` question with real foods. Not yet seen: a real double asked in the live app, and the new finder on a real day.
 - Photos found before 09:40 were read the old way, so their questions carry no double check.
+
+### Second fresh check, 2 Jan 2027: 1 blocking, 6 should-fix, 4 small, all closed with tests
+- Counted twice: a photo whose foods did not load was taken for "deleted". `placeOf` now waits for it.
+- One meal in two entries: one photo that failed to read was skipped and came alone an hour later. The Mac now holds the whole meal back until all its photos are read, five tries at most. Most likely the cause of the two 10:38 breakfasts of 2 Jan (not proven); those two stay as they are.
+- Foods dropped by name alone beside his own picture (`restOf`): now `besideOwn`. Same name = left out and named, a name that only looks alike or a food seen twice = a question, the rest = new.
+- Left out foods are a line on the food page until he taps OK or Add it (`doubles-left` on the phone). The 4.5 second message could be wiped by the next one. Also shown after a Yes on a photo of the Mac.
+- The Mac's copy of his own picture is known back to the oldest open photo, and Mac photos wait until the list of his pictures is there.
+- His two answers "same" no longer win over a Mac that says "another one": then he is asked.
+- "New one" for a food that is also on two pictures: it then asks "one or two?". Answers stay when the app closes. The list of seen photos is saved after each meal.
+

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { DraftRow } from './plate.ts'
-import { lessonsOf, placeOf, restOf, saveLesson, decide, doubleOf, learned, noteOf, sift, type Lesson, type Near, type Place } from './doubles.ts'
+import { lessonsOf, besideOwn, placeOf, saveLesson, decide, doubleOf, learned, noteOf, sift, type Lesson, type Near, type Place } from './doubles.ts'
 import { rowsFromSnap } from './plate.ts'
 
 const near = (over: Partial<Near> = {}): Near => ({ id: 'log-1', name: 'Salted peanuts', time: '01:07', apart: 20, photo: true, ...over })
@@ -55,10 +55,10 @@ test('draft rows carry it, and what is logged does not', () => {
   assert.deepEqual([first.eat, first.out, first.ask].map((l) => l.length), [1, 1, 2])
 
   const [tea, butter] = first.ask.map((q) => q.row.id)
-  const done = sift(rows, at('logged'), { [tea]: false, [butter]: false })
+  const done = sift(rows, at('logged'), { [tea]: false, [butter + '/2']: false })
   assert.deepEqual(done.eat.map((r) => [r.name, r.grams, r.kcal]), [['Tea', 50, 100], ['Omelette', 50, 100], ['Butter', 100, 200]])
   assert.ok(done.eat.every((r) => !r.notes.includes('double') && r.notes.includes('| at 50 50')))
-  assert.deepEqual(sift(rows, at('logged'), { [tea]: true, [butter]: true }).eat.map((r) => [r.name, r.grams]), [['Omelette', 50], ['Butter', 50]])
+  assert.deepEqual(sift(rows, at('logged'), { [tea]: true, [butter + '/2']: true }).eat.map((r) => [r.name, r.grams]), [['Omelette', 50], ['Butter', 50]])
 
   assert.equal(sift(rows, at('gone'), {}).eat.length, 3) // he deleted the first meal, so this one counts
   assert.equal(sift(rows, at('soon'), {}).wait, true)
@@ -114,8 +114,34 @@ test('two photos that point at each other count once', () => {
   assert.equal(at({ ...c, date: '2026-09-01' }, [c], 'm-1'), 'open') // too old to know
 })
 
-test('of the picture his Mac found, only foods that are not on his own are left', () => {
-  const rows = ['Rice, cooked', 'Omelette', 'Tea'].map((name) => ({ name }) as DraftRow)
-  assert.deepEqual(restOf(rows, ['Tea']).map((r) => r.name), ['Rice, cooked', 'Omelette'])
-  assert.deepEqual(restOf(rows, ['Rice', 'Omelette', 'Tea']), [])
+test('foods on a picture his Mac found beside his own: left out, asked or new, never dropped', () => {
+  const at = { date: '2027-01-02', time: '13:00' }
+  const own = ['Rice', 'Tea', 'Butter'].map((name, i) => ({ id: `log-${i}`, name, ...at }))
+  const rows = [...draft([food('tea'), food('Rice pudding'), food('Omelette')]), ...draft([food('Butter', { twice: true })]).map((r) => ({ ...r, id: 'b' }))]
+  const done = sift(besideOwn(rows, own, at), () => 'logged', {})
+  assert.deepEqual([done.out, done.ask].map((l) => l.map((o) => o.row.name)), [['tea'], ['Rice pudding', 'Butter']])
+  assert.deepEqual(done.eat.map((r) => r.name), ['Omelette'])
+  // "New one" for the butter: then it still asks whether it is one or two.
+  const next = sift(besideOwn(rows, own, at), () => 'logged', { b: false })
+  assert.deepEqual(next.ask.map((q) => [q.row.name, q.double.id]), [['Rice pudding', 'log-0'], ['Butter', '']])
+  assert.equal(sift(besideOwn(rows, own, at), () => 'logged', { b: false, 'b/2': false }).eat.at(-1)!.grams, 100)
+  const all = sift(rows, () => 'logged', { b: false }).eat.concat(next.eat)
+  assert.ok(all.every((r) => !/double|twice/.test(r.notes)))
+})
+
+test('a photo whose foods did not load is waited for, not counted twice', () => {
+  const s = { id: ID, own: true, date: '2027-01-02', time: '13:10', since: 2, path: 'me/2027-01-02/1310-app-b.jpg', rows: [] }
+  const first = { ...s, id: 'aaaaaaaa-2222-4333-8444-5555555555ff', time: '13:00', since: 1, rows: null }
+  const tea = { id: 'aaaaaaaa-2222-4333-8444-555555555500', name: 'Tea' }
+  assert.equal(placeOf(s, [s, first], [], '2026-11-20', tea), 'soon')
+  assert.equal(placeOf(s, [s], [], '2026-11-20', tea), 'gone')
+})
+
+test('the Mac says another one, his answers say the same one: he is asked', () => {
+  const said = [45, 60].map((apart) => ({ name: 'Coffee', as: 'Coffee', apart, same: true }))
+  const coffee = [near({ name: 'Coffee', apart: 50 })]
+  assert.equal(decide('Coffee', { id: 'log-1', answer: 'new' }, false, coffee, said)?.sure, false)
+  assert.equal(decide('Coffee', { id: 'log-1', answer: 'unsure' }, false, coffee, said)?.sure, true)
+  const d = decide('Coffee', { id: 'log-1', answer: 'unsure' }, true, coffee, [])!
+  assert.deepEqual([d.twice, doubleOf({ notes: 'x' + noteOf(d) + ' | at 1 2' })], [true, d])
 })

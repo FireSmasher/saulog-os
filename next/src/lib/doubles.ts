@@ -7,7 +7,7 @@ import { apart, sameMeal, takenOf } from './photo-time.ts'
 
 export type Near = { id: string; name: string; time: string; apart: number; photo: boolean } // a food logged around then, `apart` in minutes
 export type Lesson = { name: string; as: string; apart: number; same: boolean; at?: number } // one answer of his
-export type Double = Pick<Near, 'id' | 'name' | 'time' | 'apart'> & { sure: boolean } // no id: seen twice on the pictures of this meal
+export type Double = Pick<Near, 'id' | 'name' | 'time' | 'apart'> & { sure: boolean; twice?: boolean } // no id: seen twice on the pictures of this meal. twice: that as well
 
 export const NEAR_MIN = 180
 const SURE_MIN = 30
@@ -29,21 +29,22 @@ export function decide(name: string, guess: unknown, twice: unknown, near: Near[
   const g = (guess ?? {}) as { id?: unknown; answer?: unknown }
   const hit = g.answer === 'same' || g.answer === 'unsure' ? near.find((n) => n.id === g.id) : undefined
   const as = hit ?? near.filter((n) => sameFood(n.name, name)).sort((a, b) => a.apart - b.apart)[0]
+  const two = twice === true ? learned(lessons, name, name, 0) : true // true: one portion
   if (as) {
-    const known = learned(lessons, name, as.name, as.apart)
-    if (known !== false) return { id: as.id, name: as.name, time: as.time, apart: as.apart, sure: known ?? (!!hit && g.answer === 'same' && sameFood(as.name, name) && as.photo && as.apart <= SURE_MIN) }
+    const known = learned(lessons, name, as.name, Math.max(1, as.apart)) // 0 is for two in one meal
+    // The Mac says it is another one, his answers say the same one: that is not sure.
+    const sure = g.answer !== 'new' && (known ?? (!!hit && g.answer === 'same' && sameFood(as.name, name) && as.photo && as.apart <= SURE_MIN))
+    if (known !== false) return { id: as.id, name: as.name, time: as.time, apart: as.apart, sure, ...(two !== true && { twice: true }) }
   }
-  if (twice !== true) return null
-  const known = learned(lessons, name, name, 0)
-  return known === true ? null : { id: '', name, time: '', apart: 0, sure: known === false }
+  return two === true ? null : { id: '', name, time: '', apart: 0, sure: two === false }
 }
 
 // It travels in the notes of the draft row, and goes before the row is logged.
-export const noteOf = (d: Double) => ` | double ${d.sure ? 1 : 0} ${d.apart} ${d.time || '-'} ${d.id || '-'} ${d.name.replaceAll('|', ' ')}`
-const NOTE = / \| double ([01]) (\d+) (\S+) (\S+) ([^|]+)/
+export const noteOf = (d: Double) => ` | double ${d.sure ? 1 : 0} ${d.apart} ${d.time || '-'} ${d.id || '-'} ${d.name.replaceAll('|', ' ')}${d.twice ? ' | twice' : ''}`
+const NOTE = / \| double ([01]) (\d+) (\S+) (\S+) ([^|]+?)( \| twice)?(?= \||$)/
 export function doubleOf(r: Pick<DraftRow, 'notes'>): Double | null {
   const m = r.notes.match(NOTE)
-  return m && { sure: m[1] === '1', apart: Number(m[2]), time: m[3] === '-' ? '' : m[3], id: m[4] === '-' ? '' : m[4], name: m[5].trim() }
+  return m && { sure: m[1] === '1', apart: Number(m[2]), time: m[3] === '-' ? '' : m[3], id: m[4] === '-' ? '' : m[4], name: m[5].trim(), ...(m[6] && { twice: true }) }
 }
 const clean = (r: DraftRow, by = 1): DraftRow => ({
   ...r, notes: r.notes.replace(NOTE, ''), ...(by !== 1 && { grams: r.grams * by, kcal: r.kcal * by, protein: r.protein * by, carb: r.carb * by, fat: r.fat * by }),
@@ -67,33 +68,48 @@ export function placeOf(s: Photo, photos: Photo[], logs: Logged[], from: string,
     if (back(at) && (at.since > s.since || (at.since === s.since && at.id > s.id))) return 'gone'
     return s.own && !at.own ? 'open' : 'soon'
   }
+  // That photo is not read, or its foods did not load: wait for it. (A row has the id of its photo, but for the end.)
+  if (photos.some((x) => x.id !== s.id && !x.rows && x.id.slice(0, -2) === d.id.slice(0, -2))) return 'soon'
   // Too long ago to know, or the same food came in with another photo at that time: he says.
   const like = (x: { name: string }) => sameFood(x.name, d.name)
   const other = logs.some((l) => like(l) && apart(l, s) <= NEAR_MIN) || photos.some((x) => x.id !== s.id && !back(x) && apart(x, s) <= NEAR_MIN && x.rows?.some(like))
   return s.date < from || other ? 'open' : 'gone'
 }
-// What the Mac found on a picture that is not on his own pictures of that moment.
-export const restOf = (rows: DraftRow[], own: string[]) => rows.filter((r) => !own.some((name) => sameFood(name, r.name)))
+// The Mac found a picture of a meal he put in himself. `own`: what he logged with it. The same name is
+// that food, a name that looks like it or a food seen twice is a question, the rest is new.
+export const besideOwn = (rows: DraftRow[], own: Logged[], at: { date: string; time: string }): DraftRow[] =>
+  rows.map((r) => {
+    const d = doubleOf(r)
+    const exact = own.find((l) => l.name.trim().toLowerCase() === r.name.trim().toLowerCase())
+    const as = exact ?? own.find((l) => sameFood(l.name, r.name))
+    if (d?.id || !as) return r
+    return { ...r, notes: clean(r).notes + noteOf({ id: as.id, name: as.name, time: as.time, apart: Math.max(1, apart(as, at)), sure: !!exact && !d, ...(d && { twice: true }) }) }
+  })
 
 // eat: counts. out: seen again, left out. ask: for him. wait: an earlier photo comes first.
-// `told`: his answers by row id, true for the same one.
+// `told`: his answers by `keyOf`, true for the same one.
+export const keyOf = (q: Asked) => (q.double.id ? q.row.id : q.row.id + '/2')
 export function sift(rows: DraftRow[], place: (d: Double) => Place, told: Record<string, boolean>) {
   const res = { eat: [] as DraftRow[], out: [] as Asked[], ask: [] as Asked[], wait: false }
   for (const row of rows) {
     const double = doubleOf(row)
-    const at = double?.id ? place(double) : 'logged'
-    if (!double || at === 'gone') res.eat.push(clean(row))
-    else if (!double.id) {
-      if (row.id in told || double.sure) res.eat.push(clean(row, told[row.id] ? 1 : 2))
-      else res.ask.push({ row: clean(row), double })
-    } else if (row.id in told) (told[row.id] ? res.out.push({ row: clean(row), double }) : res.eat.push(clean(row)))
+    // A food of its own. Seen twice on this meal: one or two?
+    const count = () => {
+      const q = { row: clean(row), double: double?.id ? { id: '', name: row.name, time: '', apart: 0, sure: false } : double! }
+      if (!double || (double.id && !double.twice)) res.eat.push(q.row)
+      else if (keyOf(q) in told || q.double.sure) res.eat.push(clean(row, told[keyOf(q)] ? 1 : 2))
+      else res.ask.push(q)
+    }
+    const at = double?.id ? place(double) : 'gone'
+    if (!double || at === 'gone') count()
+    else if (row.id in told) (told[row.id] ? res.out.push({ row: clean(row), double }) : count())
     else if (at === 'soon') res.wait = true
     else if (double.sure && at === 'logged') res.out.push({ row: clean(row), double })
     else res.ask.push({ row: clean(row), double })
   }
   return res
 }
-export const lessonOf = ({ row, double }: Asked, same: boolean): Lesson => ({ name: row.name, as: double.name, apart: double.apart, same })
+export const lessonOf = ({ row, double }: Asked, same: boolean): Lesson => ({ name: row.name, as: double.name, apart: double.id ? Math.max(1, double.apart) : 0, same })
 
 type Reply<T> = Promise<{ data: T | null; error: { message: string } | null }>
 type Box = {

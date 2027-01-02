@@ -14,28 +14,29 @@ function decide(name, guess, twice, near, lessons) {
 	const g = guess ?? {};
 	const hit = g.answer === "same" || g.answer === "unsure" ? near.find((n) => n.id === g.id) : void 0;
 	const as = hit ?? near.filter((n) => sameFood(n.name, name)).sort((a, b) => a.apart - b.apart)[0];
+	const two = twice === true ? learned(lessons, name, name, 0) : true;
 	if (as) {
-		const known = learned(lessons, name, as.name, as.apart);
+		const known = learned(lessons, name, as.name, Math.max(1, as.apart));
+		const sure = g.answer !== "new" && (known ?? (!!hit && g.answer === "same" && sameFood(as.name, name) && as.photo && as.apart <= SURE_MIN));
 		if (known !== false) return {
 			id: as.id,
 			name: as.name,
 			time: as.time,
 			apart: as.apart,
-			sure: known ?? (!!hit && g.answer === "same" && sameFood(as.name, name) && as.photo && as.apart <= SURE_MIN)
+			sure,
+			...two !== true && { twice: true }
 		};
 	}
-	if (twice !== true) return null;
-	const known = learned(lessons, name, name, 0);
-	return known === true ? null : {
+	return two === true ? null : {
 		id: "",
 		name,
 		time: "",
 		apart: 0,
-		sure: known === false
+		sure: two === false
 	};
 }
-const noteOf = (d) => ` | double ${d.sure ? 1 : 0} ${d.apart} ${d.time || "-"} ${d.id || "-"} ${d.name.replaceAll("|", " ")}`;
-const NOTE = / \| double ([01]) (\d+) (\S+) (\S+) ([^|]+)/;
+const noteOf = (d) => ` | double ${d.sure ? 1 : 0} ${d.apart} ${d.time || "-"} ${d.id || "-"} ${d.name.replaceAll("|", " ")}${d.twice ? " | twice" : ""}`;
+const NOTE = / \| double ([01]) (\d+) (\S+) (\S+) ([^|]+?)( \| twice)?(?= \||$)/;
 function doubleOf(r) {
 	const m = r.notes.match(NOTE);
 	return m && {
@@ -43,7 +44,8 @@ function doubleOf(r) {
 		apart: Number(m[2]),
 		time: m[3] === "-" ? "" : m[3],
 		id: m[4] === "-" ? "" : m[4],
-		name: m[5].trim()
+		name: m[5].trim(),
+		...m[6] && { twice: true }
 	};
 }
 async function answers(box, user) {

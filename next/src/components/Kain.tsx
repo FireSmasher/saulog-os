@@ -25,7 +25,7 @@ import { JustLogged } from './Rewards'
 import { BigDay, DayMoment, flameClass, StreakPage } from './Streak'
 import { HoldButton, Count, MoodPic, SaveLabel, tickTime, Wheel, type Saving } from './Moves'
 import { itemFromRow, remembered, toRow, type DraftRow, type MealRow, type PlateItem } from '../lib/plate'
-import { lessonOf, placeOf, restOf, sift, type Asked, type Double } from '../lib/doubles'
+import { besideOwn, keyOf, lessonOf, placeOf, sift, type Asked, type Double } from '../lib/doubles'
 import type { confirmSnap, dropSnap, joinSnap, KeptPhoto, learnDouble, logsBetween, mealPhotos, openSnaps, SaveMeal, Snap } from '../lib/capture'
 import { openingReady } from '../lib/opening'
 import { hasUnsent, type PhotoQueue, type Unsent } from '../lib/photo-queue'
@@ -82,6 +82,27 @@ export function rewardsOf(d: KainData, today: string, plan = hasPlan(storedUser(
     extraXp: 25 * (d.workoutBests ?? 0),
   })
 }
+
+// Stays when he closes the app.
+function useSaved<T>(name: string, start: T) {
+  const key = userKey(name, storedUser(localStorage))
+  const [value, set] = useState<T>(() => {
+    try {
+      return (JSON.parse(localStorage.getItem(key) ?? 'null') as T | null) ?? start
+    } catch {
+      return start
+    }
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(value))
+    } catch {
+      // full: it holds until he closes the app
+    }
+  }, [key, value])
+  return [value, set] as const
+}
+type Left = { id: string; date: string; time: string; out: Asked[] } // foods of one photo that were not counted again
 
 const ownTimes = (photos: { path: string }[]) => photos.filter((p) => p.path.includes('-app-')).map((p) => takenOf(p.path))
 
@@ -153,7 +174,9 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   const [snaps, setSnaps] = useState<Snap[]>([])
   const [kept, setKept] = useState<KeptPhoto[]>([])
   const [open, setOpen] = useState<Open | null>(null)
-  const [told, setTold] = useState<Record<string, boolean>>({}) // the same food or another one, by row id
+  const [keptIn, setKeptIn] = useState(false) // `kept` is there, so the Mac's copy of his own picture can be told
+  const [told, setTold] = useSaved<Record<string, boolean>>('doubles-told', {}) // the same food or another one, by `keyOf`
+  const [left, setLeft] = useSaved<Left[]>('doubles-left', [])
   const [checking, setChecking] = useState(false)
   const [month, setMonth] = useState(false)
   const [day, setDay] = useState<string | null>(null) // the small page of one day
@@ -306,20 +329,22 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
 
   // Where the food is that a new photo may show again.
   const place = (s: Snap) => (d: Double) => placeOf(s, snaps, (data?.history ?? []).filter((l) => !gone.has(l.id)), addDays(today, -HISTORY_DAYS), d)
-  // Says what it did not count twice by itself. One tap counts it after all, and it learns from that.
-  function leftOut(s: Snap, out: Asked[]): boolean {
-    const own = out.filter((o) => !(o.row.id in told))
-    if (!own.length) return false
-    const names = own.length > 2 ? `${own.length} foods` : own.map((o) => shortName(o.row.name)).join(' and ')
-    onToast(`${names}: already logged at ${own[0].double.time}`, {
-      label: own.length > 1 ? 'Add them' : 'Add it',
-      run: () => {
-        for (const o of own) learn(o, false)
-        void api.saveMeal(own.map((o) => itemFromRow(o.row)), s.date, s.time, null).then(applyRows, () => onToast('Not saved. Check your connection and try again.'))
-      },
-    })
-    return true
+  // Says what it did not count twice by itself, until he taps it away. One tap counts it after all, and it learns from that.
+  function leftOut(s: Snap, out: Asked[]) {
+    const own = out.filter((o) => !(keyOf(o) in told))
+    if (own.length) setLeft((l) => [...l.filter((x) => x.id !== s.id), { id: s.id, date: s.date, time: s.time, out: own }])
   }
+  async function addLeft(l: Left) {
+    setLeft((all) => all.filter((x) => x.id !== l.id))
+    try {
+      applyRows(await api.saveMeal(l.out.map((o) => itemFromRow(o.row)), l.date, l.time, null))
+      for (const o of l.out) learn(o, false)
+    } catch {
+      setLeft((all) => [...all, l])
+      onToast('Not saved. Check your connection and try again.')
+    }
+  }
+  const outOf = (s: Snap) => foundAll.find((f) => f.s.id === s.id)?.out ?? []
   const learn = (q: Asked, same: boolean) => void api.snaps.learn(lessonOf(q, same)).catch(() => {}) // it asks again next time
   async function join(s: Snap, out: Asked[]) {
     settled.current.add(s.id)
@@ -348,7 +373,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
       void settle(s, rows).then((ok) => {
         if (!ok) return
         const plus = xp()
-        if (leftOut(s, out)) return
+        leftOut(s, out)
         if (s.date !== today) onToast(`${mealName(s.time)} of ${dayName(s.date)} is logged${plus}`)
         else if (known) onToast(`Same as last time, so I used those weights.${plus}`)
         else if (plus) onToast(`${mealName(s.time)} logged${plus}`)
@@ -357,12 +382,16 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   }, [snaps, data, sending, capture, told]) // eslint-disable-line
 
   async function answer(s: Snap, yes: boolean): Promise<boolean> {
+    const out = outOf(s)
     const ok = await settle(s, yes ? s.rows : null)
     if (ok === false) {
       onToast('Not saved. Check your connection and try again.')
       return false
     }
-    if (yes) yeses.current++
+    if (yes) {
+      yeses.current++
+      leftOut(s, out)
+    }
     if (found.length <= 1) endCheck()
     return true
   }
@@ -376,8 +405,10 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   // Save on the meal page. Only rows he touched, or whose weight was a guess, are written again.
   async function saveOpen(o: Open, items: PlateItem[], removed: string[]): Promise<() => void> {
     if (o.snap) {
+      const out = outOf(o.snap)
       const ok = await settle(o.snap, items.map((i) => toRow(i, o.date, o.time)))
       if (ok === false) throw new Error('not saved')
+      leftOut(o.snap, out)
       return () => {
         setOpen(null)
         if (checking) {
@@ -521,8 +552,17 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
       lastLoad.current = Date.now()
       setError('')
       api.writeCache(fresh)
-      await api.snaps.open().then(showSnaps, () => {}) // the day is there, so this is not "no internet"
-      void api.snaps.kept(addDays(localDate(), -6), localDate()).then(setKept, () => {}) // no pictures is fine
+      const open = await api.snaps.open().catch(() => null) // the day is there, so this is not "no internet"
+      // Back to the oldest photo his Mac found. What was logged while this loaded stays.
+      const from = [addDays(localDate(), -6), ...(open ?? []).filter((s) => !s.own).map((s) => s.date)].sort()[0]
+      await api.snaps.kept(from, localDate()).then(
+        (l) => {
+          setKept((k) => [...l, ...k.filter((p) => !l.some((x) => x.id === p.id))])
+          setKeptIn(true)
+        },
+        () => setKeptIn(false), // no pictures is fine
+      )
+      if (open) showSnaps(open)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -692,17 +732,18 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   }, [counts])
 
   // Photos his Mac found, with what he fixed on the same meal before. One that he also put in himself
-  // waits for his own, then only the foods that are not on his own are left.
+  // waits for his own, then the foods on his own are left out.
   const foundAll = useMemo(() => {
+    if (!keptIn) return []
     const coming: Taken[] = [...ownTimes(snaps), ...sending]
     return snaps
       .filter((s) => !s.own && s.rows?.length && !coming.some((m) => sameMeal(m, s)))
       .map((s) => {
         const mine = kept.filter((p) => ownTimes([p]).some((m) => sameMeal(m, s))).flatMap((p) => p.logs)
-        const rest = restOf(s.rows!, (data?.history ?? []).filter((l) => mine.includes(l.id)).map((l) => l.name))
-        return { s, rest, ...sift(rest, place(s), told) }
+        const rows = besideOwn(s.rows!, (data?.history ?? []).filter((l) => mine.includes(l.id)), s)
+        return { s, copy: mine.length > 0, ...sift(rows, place(s), told) }
       })
-  }, [snaps, data, kept, sending, told, gone]) // eslint-disable-line
+  }, [snaps, data, kept, keptIn, sending, told, gone]) // eslint-disable-line
   const found = useMemo(
     () => foundAll.filter((f) => f.eat.length && !f.ask.length && !f.wait).map((f) => ({ ...f.s, rows: remembered(f.eat, data?.history ?? []) })),
     [foundAll, data],
@@ -711,7 +752,9 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   useEffect(() => {
     for (const f of foundAll) {
       if (f.eat.length || f.ask.length || f.wait || settled.current.has(f.s.id)) continue
-      void (f.rest.length ? join(f.s, f.out) : settle(f.s, null)) // all of it is on his own picture: the copy goes
+      // His own picture is there already: the copy goes.
+      if (f.copy) void settle(f.s, null).then((ok) => ok && leftOut(f.s, f.out))
+      else void join(f.s, f.out)
     }
   }, [foundAll]) // eslint-disable-line
   // One question per photo at a time: the same food again, or more of it?
@@ -944,7 +987,7 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
         ))}
       </nav>
 
-      {(sending.length > 0 || waiting.length > 0 || found.length > 0 || asking.length > 0) && (
+      {(sending.length > 0 || waiting.length > 0 || found.length > 0 || asking.length > 0 || left.length > 0) && (
         <section className="news" aria-label="New photos">
           {sending.map((s) => (
             <div key={s.photo} className="news-row" role="status">
@@ -1024,11 +1067,11 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
             const before = id && (kept.find((p) => p.logs.includes(id)) ?? snaps.find((x) => x.rows?.some((r) => r.id === id)))?.photo
             const [mine, old] = [shortName(q.row.name), shortName(name)]
             const say = (same: boolean) => {
-              setTold((t) => ({ ...t, [q.row.id]: same }))
+              setTold((t) => Object.fromEntries([...Object.entries(t), [keyOf(q), same]].slice(-200)))
               learn(q, same)
             }
             return (
-              <div key={q.row.id} className="news-row ask-row">
+              <div key={keyOf(q)} className="news-row ask-row">
                 {before && <img src={before} alt={`Your photo of ${time}`} />}
                 {s.photo && <img src={s.photo} alt={`Your photo of ${s.time}`} />}
                 <div>
@@ -1040,6 +1083,27 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
                     </button>
                     <button className="link-btn" onClick={() => say(false)}>
                       {id ? 'New one' : 'Two'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+          {left.map((l) => {
+            const names = l.out.length > 2 ? `${l.out.length} foods` : l.out.map((o) => shortName(o.row.name)).join(' and ')
+            const pic = kept.find((p) => p.logs.includes(l.out[0].double.id))?.photo
+            return (
+              <div key={l.id} className="news-row ask-row">
+                {pic && <img src={pic} alt={`Your photo of ${l.out[0].double.time}`} />}
+                <div>
+                  <h2 className="card-title">{`${names}: already logged at ${l.out[0].double.time}`}</h2>
+                  <p className="muted">Not counted again.</p>
+                  <div className="row">
+                    <button className="link-btn" onClick={() => setLeft((all) => all.filter((x) => x.id !== l.id))}>
+                      OK
+                    </button>
+                    <button className="link-btn" onClick={() => void addLeft(l)}>
+                      {l.out.length > 1 ? 'Add them' : 'Add it'}
                     </button>
                   </div>
                 </div>

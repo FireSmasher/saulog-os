@@ -138,6 +138,22 @@ test('camera photos: food is sent once as an open question, the rest never leave
   const bad = photo(5, 200, btoa('slow'))
   await look([bad, photo(7, 300, btoa('foo5'))], state, async (m) => { if (m.image === bad.image) throw new Error('slow'); return read(m) }, same, send, at(400))
   assert.equal(state.seen[bad.id], undefined)
+
+  // One photo of a meal fails: the whole meal waits for it, but not for ever. Each meal sent is saved at once.
+  const half = { seen: {} }, pair = [photo(8, 0, btoa('foo8')), photo(9, 3, btoa('foo9'))]
+  const went = []
+  let broken = true, saves = 0
+  const flaky = async (m) => { if (broken && m.image === pair[1].image) throw new Error('fetch failed'); return read(m) }
+  const run = () => look(pair, half, flaky, same, async (m) => went.push(m.meal.id[0]), at(60), () => saves++)
+  await run()
+  assert.deepEqual([went, half.seen], [[], {}])
+  broken = false
+  await run()
+  assert.deepEqual([went, Object.keys(half.seen).length, saves, half.tries], [['8'], 2, 1, {}])
+  broken = true
+  half.seen = {}
+  for (let i = 0; i < 5; i++) await run()
+  assert.deepEqual([went, Object.keys(half.seen).length], [['8', '8'], 1])
   assert.deepEqual(sent.map((m) => m.meal.id[0]), ['2', '4', '6', '7'])
   assert.equal((await mac({ meal: { ...bad, date: '../x', items } })).status, 400)
 
