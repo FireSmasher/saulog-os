@@ -597,7 +597,7 @@ gate). `~/.saulog-os-service.json` (local, untracked, Edwin-created-only) holds
 ## UPDATE 2026-10-23 (overhaul 21 to 23 Oct, Sevro)
 
 - App code: nothing changed. No app file was added, moved or taken out.
-- 21 Oct: this file got its long dashes swapped for plain marks (commit a2ce515). GitHub already has it.
+- 21 Oct: this file got its long dashes swapped for plain marks (commit ecd05b8). GitHub already has it.
 - The copy of this file from before that swap sits in `Documents/Archives/2026-10-22-filing-backups.nosync/Saulog-OS` (2 move records, waves c3-5 and c3-5b, in `Agents/filing-audit/moves`).
 - Folder: still `food-tracker-app.nosync`, with the `food-tracker-app` link beside it. Nothing changed there.
 - Check on 23 Oct: `node --check app.js` passed. Nobody started the local server or opened the page, so the look in a browser is still to do.
@@ -612,7 +612,7 @@ gate). `~/.saulog-os-service.json` (local, untracked, Edwin-created-only) holds
 
 - **Push rule: always push** (Edwin, 31 Oct 2026). Supersedes the 23 Oct line above.
 - Buhat workout guide is now Nippard block 2, Full Body / Upper / Lower from 2 Nov; barbell bench back on Upper at 40 kg;
-  "Full Body" added to the split menu (Push/Pull/Legs kept for old entries); cache v22. Commit ab65b18, pushed.
+  "Full Body" added to the split menu (Push/Pull/Legs kept for old entries); cache v22. Commit 1813721, pushed.
   Source of truth: `Nippard/02_TRAINING/CURRENT BLOCK.md`, block 2 section. Served locally on 8799 and the new guide
   loaded; the look on his phone is still his.
 
@@ -653,7 +653,7 @@ New app source in `next/` (Vite + React + TypeScript), built and served at the /
 7. Switch (opus, high): he uses /next/ for a few days on the phone; old root app stays for Quarters.
 
 ## UPDATE 2026-10-31 (rebuild phase 1 Setup, Sevro)
-- Built: `next/` with Vite 8.3.5, React 19.3.1, TypeScript 7.0.2, supabase-js 2.118.0. Commit 57ac63f, pushed.
+- Built: `next/` with Vite 8.3.5, React 19.3.1, TypeScript 7.0.2, supabase-js 2.118.0. Commit ab9611a, pushed.
 - Live: https://firesmasher.github.io/saulog-os/next/ . The old app at the root is unchanged: after the deploy all 16 of its files were checked byte for byte against the repo.
 - Deploy changed: GitHub Pages now builds with GitHub Actions (`.github/workflows/pages.yml`) instead of "deploy from branch". Every push to main runs it: type check, build `next/`, old app files at the root, `next/dist` at `/next/`. First run 41212731200 passed. The site no longer serves `docs/`, `scripts/`, `supabase/` or `.md` files (the app never used them; they are still in the public repo). Undo: `gh api -X PUT repos/FireSmasher/saulog-os/pages -f build_type=legacy -f "source[branch]=main" -f "source[path]=/"`.
 - Tokens: `next/src/styles/tokens.css` has all 18 Figma "Glass" variables, light and dark, read with a use_figma script (not a metered read call). Light is on. Dark turns on with `data-theme="dark"` on `<html>`.
@@ -783,8 +783,8 @@ New app source in `next/` (Vite + React + TypeScript), built and served at the /
 - Jev fix in progress: own_cleared_public_push (plain push, root-owned data/public_push_repos.txt, clean diff).
 
 ## UPDATE 2026-11-12 (Sevro): mascots done, paused
-- Pushed c4707ff (mascots: picked drawings tarsier_3, eagle_3, carabao_7; code rigs; Blender cut-out rigs
-  with 6 loops each, renders/index.html per character) and e03c22b (placement rulings in docs/SOCIAL-PLAN.md).
+- Pushed 193c99f (mascots: picked drawings tarsier_3, eagle_3, carabao_7; code rigs; Blender cut-out rigs
+  with 6 loops each, renders/index.html per character) and 2e6bb4f (placement rulings in docs/SOCIAL-PLAN.md).
 - Mascots ACCEPTED as rendered (Edwin 12 Nov: "good with it"). Known small flaws left as is: thin raised eagle
   wings, bar-like tarsier fire flames, thin raised arm in wave/talk. Notes: docs/mascots/*-STEPS.md.
 - Placement: tarsier streak card + app icon, carabao Kain, eagle Buhat; mood follows the day. Build AFTER W5,
@@ -902,12 +902,12 @@ Edwin: "do it all for me". Deployed through the Supabase editor, JWT check on.
 - Runs as LaunchAgent `com.edwinsaulog.food-worker`; log and running copy in the same folder. After editing the script: copy it there, then `launchctl kickstart -k gui/$(id -u)/com.edwinsaulog.food-worker`.
 - Model test, 3 of his meal photos: gemma4 9 to 14 s, qwen3.6 9 to 33 s, both named the main foods. Grams from a photo are guesses; spoken grams are kept.
 - Limits: the Mac must be on, online and logged in. If not, the app says so after 50 s and he types it.
-- Test: `node --test scripts/food-parse.test.mjs`. Undo: deploy index.ts from commit d48b266 and `launchctl bootout gui/$(id -u)/com.edwinsaulog.food-worker`.
+- Test: `node --test scripts/food-parse.test.mjs`. Undo: deploy index.ts from commit 1026302 and `launchctl bootout gui/$(id -u)/com.edwinsaulog.food-worker`.
 - Still open: first real photo from his phone.
 
 ## UPDATE 30 Dec 2026: the 168 answers are LIVE
 - State, part by part: `~/Documents/Projects/DesignLab/_scratch/2026-12-29-saulog-os-build/ROUND2-PROGRESS.md`. Pictures: `~/Documents/Projects/DesignLab/gallery/saulog-os-build-2026-12-30/`.
-- Pushed as `a650d01`. `supabase/private-photos-2026-12-29.sql` is run: only the 4 owner rules are left on the photos. `food-parse`, `nudge` and `widget` are deployed from their `bundled.ts`. The food worker on the Mac runs the new version (old copy: `food-worker.mjs.bak-2026-12-30` beside it).
+- Pushed as `9b4de1b`. `supabase/private-photos-2026-12-29.sql` is run: only the 4 owner rules are left on the photos. `food-parse`, `nudge` and `widget` are deployed from their `bundled.ts`. The food worker on the Mac runs the new version (old copy: `food-worker.mjs.bak-2026-12-30` beside it).
 - Rest days: the January plan's rest days count only for the plan's owner (`hasPlan` in `next/src/lib/buhat.ts`), in the app, the alerts and the widget. A friend's streak needs a real log or their own rest day.
 - `push-daily` is NOT deployed, on purpose: `nudge` replaced it, no timer calls it, and running both would send alerts twice.
 - Edwin still has to paste the new `scriptable/streak-widget.js` into Scriptable (docs/widget-setup.md).
@@ -918,7 +918,7 @@ Edwin: "do it all for me". Deployed through the Supabase editor, JWT check on.
 
 Pushed the pending 30 Dec work (159 app tests, 4 parser tests, build pass). `supabase/calorie-goal-2026-12-30.sql` was run on 1 Jan 2027. Still open: a fresh reviewer for the last 8 fixes and rest day fix, a check on his iPhone, the Scriptable widget paste, leftovers photo, friends streak.
 
-Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there is unsaved input, close is ignored while saving, undo cancels the late protein message. 159 tests and build pass. Not tried on a real iPhone.
+Review fixes done, pushed as 927ea1a (31 Dec): pull to close is off while there is unsaved input, close is ignored while saving, undo cancels the late protein message. 159 tests and build pass. Not tried on a real iPhone.
 
 ## UPDATE 1 Jan 2027: photos and blank screens fixed
 
@@ -936,7 +936,7 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 - Push-ups: `workout_logs`, exercise "Push-Ups", split "Push-ups", one set per save with its time. No schema change. They never start the workout clock, move the rotation, or count as a gym session.
 - Weight and sets show the time Save was pressed.
 - Six workout cards. Only Full Body, Upper, Lower rotate. Legs is copied from Nippard's LIFTS.json, which says Push and Pull start in February and Legs in March.
-- `nudge` and `widget` were deployed from commit df4a0a7 on 1 Jan 2027 and read back as identical.
+- `nudge` and `widget` were deployed from commit 847d1d4 on 1 Jan 2027 and read back as identical.
 - Fresh start (Edwin, 1 Jan 2027: "start from this year of 2027 now", he picked "Pages, streak and points"): `FRESH_START` and `startsOn` in `next/src/lib/buhat.ts`. His streak, points, level, past workouts, food calendar and weight chart begin on 1 Jan 2027. His account only, friends keep theirs. Nothing is deleted; old sets still give his last weights. The seven-day strip is not cut. "Your year in food" shows on 31 December only (Edwin, 2 Jan 2027: "get rid of the permanent your year in food").
 
 ## UPDATE 1 Jan 2027, last: holes found by a fresh check, closed
@@ -944,10 +944,10 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 - Edwin: "release a verifier with fresh context after everything is done and then implement the found loop and holes".
 - A workout he picks by hand is for that day only.
 - Alerts: push-ups count as an answer (no goodbye message), still not as a gym session. No gym alert on a rest day.
-- Meal photo: one id per photo, also on Try again, so a lost reply never logs a meal twice. Remove also clears the part that arrived. `food-parse` has the matching change (`upsert` on its jobs), deployed from 0a9245f on 1 Jan after Edwin's "Put it live", read back as identical; the Mac's next check-in answered 200.
+- Meal photo: one id per photo, also on Try again, so a lost reply never logs a meal twice. Remove also clears the part that arrived. `food-parse` has the matching change (`upsert` on its jobs), deployed from 6d96c1b on 1 Jan after Edwin's "Put it live", read back as identical; the Mac's next check-in answered 200.
 - "Log it" ignores a second tap for 0.6 s. The month page gets new photo links on refresh. Weight goes up when the phone is online again.
 - Widget: his board is empty before 2027. The script sends the phone's time zone as `z`; an old script without it works as before.
-- Live from commit 0a9245f: the app, `nudge` and `widget`, both read back as identical. The timed alerts run of 00:45 on 1 Jan answered 200.
+- Live from commit 6d96c1b: the app, `nudge` and `widget`, both read back as identical. The timed alerts run of 00:45 on 1 Jan answered 200.
 
 ## UPDATE 1 Jan 2027, second bug hunt: saving and no internet
 
@@ -977,7 +977,7 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 
 - Edwin: "go for a verifier after everything", "make sure everything is all good when i wake up".
 - A photo the Mac has not read after 5 minutes gets "Type it" and "Remove". While he types it, it does not log itself.
-- `food-parse` keeps an unread photo 30 days instead of 3. Deployed from 42101ac on 1 Jan 2027 (Edwin: "put the 30 day photo fix live"), read back as identical; the Mac's next check-in answered 200. Not tested with a photo that really waited more than 3 days.
+- `food-parse` keeps an unread photo 30 days instead of 3. Deployed from 29e22c6 on 1 Jan 2027 (Edwin: "put the 30 day photo fix live"), read back as identical; the Mac's next check-in answered 200. Not tested with a photo that really waited more than 3 days.
 - Sets that wait on the phone count for the streak straight away, also when the day loads before they are sent. A day whose last set he took back stops counting (`days` in `lib/set-queue.ts`).
 - Weights wait in `lib/weight-queue.ts` and go up from any page. Photos try again after 60 s at most. The time zone is also sent when the internet comes back.
 - After a flight west, a meal of a day that has not started yet is named on the food page (`ahead` in `KainData`).
@@ -998,7 +998,7 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 - `food-parse` goes live before the Mac scripts. An old server takes the `before` message for a check-in.
 
 ### LIVE since 2 Jan 2027, 09:40
-- App: commit 8b6334d on Pages. `food-parse`: deployed, read back identical to `bundled.ts` of that commit. Undo: paste `bundled.ts` of 47112a8.
+- App: commit 3801762 on Pages. `food-parse`: deployed, read back identical to `bundled.ts` of that commit. Undo: paste `bundled.ts` of 7df8ff6.
 - Mac: new worker runs, new finder installed. Undo: `~/Library/Application Support/saulog-food/bak-2027-01-02/`.
 - Edwin allowed Photos for the rebuilt finder (10:24). A new build of it asks again; `Photos not allowed` in `photos.log` means it was refused: System Settings, Privacy & Security, Photos.
 - `fetch failed` in the logs was no connection to the server while the Mac was very busy, not the model. `call` in `food-worker.mjs` now tries three times.
@@ -1048,3 +1048,9 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 ### Old promises, checked
 - Closed: fresh reviews of 29 Dec to 2 Jan, real photos from his iPhone (they are in the storage), sign-ups (off since 2 Jan), a restore (every row of a backup came back in an empty database).
 - Not checkable here, all on his iPhone: looks on the real screen, a day without internet, a close in the middle of an upload, alerts on the lock screen, the service worker icon, a photo that waits over 3 days.
+
+## UPDATE 2 Jan 2027, last: git history rewritten, all commit ids are new
+
+- Edwin: "Rewrite the history". His private mail addresses are out of every commit on GitHub. The files and the app did not change, only the commit ids. The ids in this file are already the new ones. Never write an old id into this public repo: GitHub may still show the old commit for it.
+- An old id from a chat or a note: look it up in `~/Documents/Agents/Sevro/ops/saulog-os-audit/history-rewrite-2027-01-02.nosync/clone/.git/filter-repo/commit-map`.
+- The full copy from before is in `history-copy-2027-01-02.nosync` in that same audit folder. It holds the old addresses: never push it, nor the old local `worktree-agent-*` branches.
