@@ -792,7 +792,7 @@ New app source in `next/` (Vite + React + TypeScript), built and served at the /
 - NEXT: Edwin's phone setup (Daily reminder on, widget code, log workout), then check push_subscriptions and
   cron 'apoy-nudge' runs, then W5 (sign-up, crew, feed, kudos, comments, challenges, weekly table), then
   rename + icon + mascots LAST (after the old app's "Send N unsent logs").
-- Still open: rotate CRON_SECRET (seen in screenshots); reminder card copy "One nudge a day" is outdated;
+- Still open: reminder card copy "One nudge a day" is outdated;
   user_id filter in hub/today.py and scripts/query-logs.py before the first friend; Jev personal-data check
   (branch jev-personal-data-2026-11-11) not installed; Jev #555 #556 open.
 - Budget: Edwin 11 Nov "do not finish my weekly limit for tokens in claude, use the minimum amount".
@@ -1007,10 +1007,41 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 
 ### Second fresh check, 2 Jan 2027: 1 blocking, 6 should-fix, 4 small, all closed with tests
 - Counted twice: a photo whose foods did not load was taken for "deleted". `placeOf` now waits for it.
-- One meal in two entries: one photo that failed to read was skipped and came alone an hour later. The Mac now holds the whole meal back until all its photos are read, five tries at most. Most likely the cause of the two 10:38 breakfasts of 2 Jan (not proven); those two stay as they are.
+- One meal in two entries: one photo that failed to read was skipped and came alone an hour later. The Mac now holds the whole meal back until all its photos are read, five tries at most. Most likely the cause of one meal that was logged twice (not proven).
 - Foods dropped by name alone beside his own picture (`restOf`): now `besideOwn`. Same name = left out and named, a name that only looks alike or a food seen twice = a question, the rest = new.
 - Left out foods are a line on the food page until he taps OK or Add it (`doubles-left` on the phone). The 4.5 second message could be wiped by the next one. Also shown after a Yes on a photo of the Mac.
 - The Mac's copy of his own picture is known back to the oldest open photo, and Mac photos wait until the list of his pictures is there.
 - His two answers "same" no longer win over a Mac that says "another one": then he is asked.
 - "New one" for a food that is also on two pictures: it then asks "one or two?". Answers stay when the app closes. The list of seen photos is saved after each meal.
 
+## UPDATE 2 Jan 2027, afternoon: whole-app audit, holes closed, less code, guards
+
+- Edwin: "Audit my Saulog OS app from front to back, find the holes, fix them, then make the code smaller and simpler". Later: "what if the food suggestion was wrong, and then i type in something, what if its still not there based on the database".
+- One command for every check: `scripts/check.sh`. It runs all tests, the type check, the build, the weight import and backup self tests, looks for keys and mail addresses, and compares the server function, the Mac copies and the site with the repo. "OLD" means: still to be put live.
+- Tests now run on GitHub before the app goes live (`pages.yml`). One that fails stops the publishing; the old app stays up.
+- `food-parse` answers with an `x-version` header, filled in by `npm run bundle`.
+
+### What changed for him
+- Nothing typed is a dead end: a food in no list gets "Estimate it for me" (his Mac) or its numbers from the packet (`NewFood.tsx`, `ownFood` in `plate.ts`). Under a list with only wrong foods: "None of these". An estimate is marked as one. A food, a weight or a removal he did by hand stays when he types more or adds a photo (`retype` in `plate.ts`).
+- Two phones: a photo already answered elsewhere is not logged or deleted again; two phones on one exercise lose no set (the save is tried again on the newest sets).
+- App closed halfway: a picture on the Add sheet comes back, a delete goes through, a food tapped at midnight lands on the right day.
+- A food or weight the server refuses is said, and the ones after it still go.
+- Doubles: when the Mac and his earlier answers disagree, he is asked. Two taps no longer teach it for good.
+- Mac: a model that does not run is not a failed try of a photo. `worker-ok` is the sign of life of the worker, `photos-seen.json` that of the finder.
+
+### When something stops, how he finds out
+- The backup job looks every time it runs, and puts a card on his dashboard after two bad runs in a row: backup, photo copies, worker, finder, model, a gap in the camera photos, a meal that waits over an hour.
+- Food, sets, weights, photos on the phone: the app names what still waits.
+- Alert function: its cron runs every 15 minutes. If it stops, no alert comes and nothing says so. Left: small, the app itself does not depend on it.
+
+### Gone (copies are kept outside the repo)
+- `lib/evening.ts`, `lib/step-weight.ts`, the functions `push-daily` and `health-ingest` (never deployed), `supabase/next-cron.sql`, unused CSS, 34 `.bak` files.
+
+### Left on purpose
+- `median` twice (sharing it means a new deploy of `nudge`), `html5-qrcode` (Safari on iPhone has no barcode reader of its own), the old app at the root.
+- The finder looks back 24 hours. A Mac that is off longer misses camera photos; the dashboard card says so. Changing it needs a new Swift build and a new Photos permission.
+- One meal the server can never save holds up the ones behind it. The card "waits over an hour" shows it.
+
+### Old promises, checked
+- Closed: fresh reviews of 29 Dec to 2 Jan, real photos from his iPhone (they are in the storage), sign-ups (off since 2 Jan), a restore (every row of a backup came back in an empty database).
+- Not checkable here, all on his iPhone: looks on the real screen, a day without internet, a close in the middle of an upload, alerts on the lock screen, the service worker icon, a photo that waits over 3 days.
