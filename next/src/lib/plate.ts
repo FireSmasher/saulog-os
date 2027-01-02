@@ -264,7 +264,7 @@ const like = (a: PlateItem) => (b: PlateItem) => names(a).some((n) => names(b).i
 // He changed the text. What was on the plate for the same words stays as he left it: the food, the
 // weight, and off it when he took it off (`gone`). Another weight in the text counts for that food.
 // So does a food the photo put there: typing it says more about it, it is not a second one.
-export function retype(plate: PlateItem[], gone: string[], fresh: PlateItem[]): { items: PlateItem[]; gone: string[] } {
+export function retype(plate: PlateItem[], gone: string[], fresh: PlateItem[]): { items: PlateItem[]; gone: string[]; back: PlateItem[] } {
   const old = plate.filter((i) => i.said)
   const seen = plate.filter((i) => !i.said && i.from) // `from` without `said`: read from the photo
   const off = [...gone]
@@ -288,7 +288,7 @@ export function retype(plate: PlateItem[], gone: string[], fresh: PlateItem[]): 
   const kept = plate.filter((i) => !i.said && !items.some((n) => n.key === i.key))
   // He deleted the words of a food the photo saw too: the food is still there.
   const back = old.filter((o) => o.source === 'photo' || o.read).map((o) => ({ ...o, said: undefined }))
-  return { items: [...kept, ...back, ...items], gone: still }
+  return { items: [...kept, ...back, ...items], gone: still, back }
 }
 
 export const byHand = (i: PlateItem) => i.fixed || (i.source !== 'said' && i.source !== 'photo')

@@ -180,16 +180,17 @@ export function Capture({ mode, snap, backdrop, onSnap, history, usual, onUsual,
   async function draft(nextTranscript: string, nextPhoto: Photo | null) {
     drafted.current = nextTranscript
     const all = [...mine, ...(await loadLibrary())]
-    const { items: plate, gone: still } = retype(now.current, gone.current, parseSpoken(nextTranscript).map((s) => itemFromSaid(all, s)))
+    const { items: plate, gone: still, back } = retype(now.current, gone.current, parseSpoken(nextTranscript).map((s) => itemFromSaid(all, s)))
     gone.current = still
     setItems(plate)
-    if (!nextPhoto) return lookUp(plate.filter((i) => i.unmatched && !asked.current.has(i.key)))
+    const note = back.length ? `Still on your plate: ${back.map((i) => i.name).join(', ')}. Not eaten? Take it off.` : ''
+    if (!nextPhoto) return lookUp(plate.filter((i) => i.unmatched && !asked.current.has(i.key)), note)
     setBusy(true)
     setStatus('Reading your photo')
     const res = await askAi(all, nextPhoto, nextTranscript, plate.filter(byHand).map((i) => `${i.name} ${i.grams} g`))
     setBusy(false)
     if ('error' in res) {
-      return setStatus(`${whyNot(res.error)} Say or type the foods and grams.`)
+      return setStatus(`${whyNot(res.error)} ${note || 'Say or type the foods and grams.'}`)
     }
     if (!res.items.length) return setStatus('No food found. Say or type it.')
     const { items: next, left } = addRead(now.current, res.items)
@@ -199,8 +200,8 @@ export function Capture({ mode, snap, backdrop, onSnap, history, usual, onUsual,
   }
 
   // One after the other: his Mac reads one at a time. What he fixed or removed meanwhile stays.
-  async function lookUp(unknown: PlateItem[]) {
-    if (!unknown.length) return asked.current.size ? undefined : setStatus('')
+  async function lookUp(unknown: PlateItem[], note: string) {
+    if (!unknown.length) return asked.current.size ? undefined : setStatus(note)
     for (const u of unknown) asked.current.add(u.key)
     setBusy(true)
     setStatus('Looking up foods')
@@ -216,7 +217,7 @@ export function Capture({ mode, snap, backdrop, onSnap, history, usual, onUsual,
     }
     if (asked.current.size) return // a later one is still at it
     setBusy(false)
-    setStatus(error && 'Could not look up every food. Tap its name to fill it in.')
+    setStatus(error ? 'Could not look up every food. Tap its name to fill it in.' : note)
   }
 
   async function onPhoto(file: File | undefined) {
