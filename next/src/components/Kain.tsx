@@ -897,12 +897,12 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
   const nextMeal = view.hist.find((h) => h.id === view.cards.slot)
 
   const sunday = new Date(`${today}T12:00`).getDay() === 0
-  const newYear = today.slice(5) === '12-31' || today.slice(5) < '01-08'
+  const lastDay = today.endsWith('-12-31') // the year story, that one day only
   const pages = (
     <>
       {recap === 'first' && <FirstOpen onClose={closeRecap} />}
       {recap === 'week' && <WeekPage today={today} history={view.history} photos={kept} workoutDays={data.workoutDays} onClose={closeRecap} />}
-      {recap === 'year' && <YearStory today={today} history={view.history} photos={kept} workoutDays={data.workoutDays} best={today < '2027-01-08' ? rewardsOf(data, '2026-12-31', false).best : view.rewards.best /* 2026 keeps its own best streak */} load={loadMonth} onClose={closeRecap} />}
+      {recap === 'year' && <YearStory today={today} history={view.history} photos={kept} workoutDays={data.workoutDays} best={view.rewards.best} load={loadMonth} onClose={closeRecap} />}
       {checking && found.length > 0 && !open && (
         <CheckMeals snaps={found} today={today} onAnswer={answer} onChange={(s) => setOpen({ rows: s.rows!, snap: s, pic: s, date: s.date, time: s.time })} onClose={() => setChecking(false)} />
       )}
@@ -1150,10 +1150,10 @@ export function Kain({ api, footer, onToast, shot, onShot, onCamera }: Props) {
         </section>
       )}
 
-      {(sunday || newYear) && (
-        <button className="news-row recap-row" onClick={() => setRecap(newYear ? 'year' : 'week')}>
+      {(sunday || lastDay) && (
+        <button className="news-row recap-row" onClick={() => setRecap(lastDay ? 'year' : 'week')}>
           <MoodPic mood="proud" size={56} />
-          <b className="card-title">{newYear ? 'Your year in food' : 'Your week'}</b>
+          <b className="card-title">{lastDay ? 'Your year in food' : 'Your week'}</b>
           <ChevronRightIcon />
         </button>
       )}

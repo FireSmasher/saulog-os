@@ -121,7 +121,7 @@ type YearProps = { today: string; history: FoodLog[]; photos: KeptPhoto[]; worko
 
 // His year in food, on 31 December: a story that moves by itself, his photos behind it.
 export function YearStory({ today, history, photos, workoutDays, best, load, onClose }: YearProps) {
-  const year = today.slice(5) < '01-08' ? String(Number(today.slice(0, 4)) - 1) : today.slice(0, 4)
+  const year = today.slice(0, 4)
   const [got, setGot] = useState<{ logs: FoodLog[]; photos: KeptPhoto[] } | null>(null)
   useEffect(() => {
     // Month by month: Supabase gives 1,000 rows a time.

@@ -937,7 +937,7 @@ Review fixes done, pushed as 24e55b2 (31 Dec): pull to close is off while there 
 - Weight and sets show the time Save was pressed.
 - Six workout cards. Only Full Body, Upper, Lower rotate. Legs is copied from Nippard's LIFTS.json, which says Push and Pull start in February and Legs in March.
 - `nudge` and `widget` were deployed from commit df4a0a7 on 1 Jan 2027 and read back as identical.
-- Fresh start (Edwin, 1 Jan 2027: "start from this year of 2027 now", he picked "Pages, streak and points"): `FRESH_START` and `startsOn` in `next/src/lib/buhat.ts`. His streak, points, level, past workouts, food calendar and weight chart begin on 1 Jan 2027. His account only, friends keep theirs. Nothing is deleted; old sets still give his last weights. "Your year in food" (2026 look back) and the seven-day strip are not cut.
+- Fresh start (Edwin, 1 Jan 2027: "start from this year of 2027 now", he picked "Pages, streak and points"): `FRESH_START` and `startsOn` in `next/src/lib/buhat.ts`. His streak, points, level, past workouts, food calendar and weight chart begin on 1 Jan 2027. His account only, friends keep theirs. Nothing is deleted; old sets still give his last weights. The seven-day strip is not cut. "Your year in food" shows on 31 December only (Edwin, 2 Jan 2027: "get rid of the permanent your year in food").
 
 ## UPDATE 1 Jan 2027, last: holes found by a fresh check, closed
 
