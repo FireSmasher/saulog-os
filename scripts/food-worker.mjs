@@ -192,7 +192,7 @@ if (process.argv[2] === 'run' && import.meta.url === pathToFileURL(process.argv[
       await call({ done: job.id, log: job.log, model: MODEL, ...out })
       console.log(new Date().toISOString(), out.error ?? out.items.length + ' foods', Date.now() - t + ' ms')
     } catch (e) {
-      console.error(new Date().toISOString(), String(e))
+      console.error(new Date().toISOString(), String(e), e.cause?.code ?? '')
       await new Promise((r) => setTimeout(r, 15_000))
     }
   }

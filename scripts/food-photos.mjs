@@ -22,7 +22,7 @@ export async function look(photos, state, read, check, send, now = Date.now()) {
       else if (near(meals.at(-1)?.at(-1).ms, p.ms)) meals.at(-1).push({ ...p, items })
       else meals.push([{ ...p, items }])
     } catch (e) {
-      console.error(new Date().toISOString(), 'will try again:', e.message) // not marked as seen
+      console.error(new Date().toISOString(), 'will try again:', e.message, e.cause?.code ?? '') // not marked as seen
     }
   }
   // More than fit: the next ones are a meal of their own, compared with the first.
@@ -35,7 +35,7 @@ export async function look(photos, state, read, check, send, now = Date.now()) {
       await send({ meal: { id, date, time, image: part[main].image, items: checked } })
       for (const p of part) state.seen[p.id] = p.ms
     } catch (e) {
-      console.error(new Date().toISOString(), 'will try again:', e.message)
+      console.error(new Date().toISOString(), 'will try again:', e.message, e.cause?.code ?? '')
     }
   }
 }
