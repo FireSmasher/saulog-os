@@ -33,6 +33,10 @@ jobs:
         working-directory: next
         run: npm ci --ignore-scripts
 
+      - name: Tests (nothing goes live when one fails)
+        working-directory: next
+        run: npm test
+
       - name: Type check and build the new app
         working-directory: next
         run: npm run build

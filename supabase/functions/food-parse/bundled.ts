@@ -267,12 +267,14 @@ const CORS = {
 	"Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 	"Access-Control-Allow-Methods": "POST, OPTIONS"
 };
+const VERSION = "44f08aa189af";
 function json(body, status = 200) {
 	return new Response(JSON.stringify(body), {
 		status,
 		headers: {
 			...CORS,
-			"Content-Type": "application/json"
+			"Content-Type": "application/json",
+			"x-version": VERSION
 		}
 	});
 }

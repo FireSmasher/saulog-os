@@ -24,8 +24,10 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
+const VERSION = '__VERSION__' // filled in by npm run bundle; scripts/check.sh compares it with the live one
+
 function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
+  return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json', 'x-version': VERSION } })
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
